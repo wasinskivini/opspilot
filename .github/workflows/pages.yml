@@ -1,0 +1,77 @@
+# Publica a war room (web/) no GitHub Pages. Contrato: specs/018-web-pages-deploy/contracts/workflow.md
+name: Publicar a tela no Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Nenhuma permissão por padrão: cada job declara só o que usa (018, research R2).
+permissions: {}
+
+# Uma publicação por vez, nunca interrompida; uma execução que esperava dá lugar à mais nova (research R6).
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Só lê o repositório: nenhum passo daqui consegue publicar.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      # Sem scripts de instalação, como o npm local: a tela não usa as dependências nativas do servidor (research R3).
+      - name: Instalar
+        run: npm ci --ignore-scripts
+
+      # Cada verificação num passo próprio, para a falha dizer qual foi; qualquer uma impede a publicação.
+      - name: Tipos
+        run: npm run typecheck -w web
+
+      - name: Testes
+        run: npm test -w web
+
+      - name: Gerar
+        run: npm run build -w web
+
+      # O Pages serve um site de projeto em /<repositório>/: a tela, gerada para /opspilot/, só funciona com esse nome.
+      - name: Conferir
+        env:
+          REPOSITORIO: ${{ github.event.repository.name }}
+        run: npm run check-pages -w web -- dist "/$REPOSITORIO/"
+
+      - name: Enviar
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    # Só a main publica; uma execução manual em outra branch só verifica e gera.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # O mínimo que o deploy-pages exige: publicar e provar a origem da execução.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

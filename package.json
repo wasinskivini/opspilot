@@ -1,0 +1,40 @@
+{
+  "name": "ops-pilot",
+  "version": "1.0.0",
+  "description": "",
+  "workspaces": [
+    "web"
+  ],
+  "scripts": {
+    "test": "node --env-file-if-exists=.env --import tsx --test \"src/**/*.test.ts\" && npm test -w web",
+    "dev": "tsx --env-file-if-exists=.env src/index.ts",
+    "mcp": "tsx --env-file-if-exists=.env src/mcp/server.ts",
+    "arena": "tsx --env-file-if-exists=.env src/arena.ts",
+    "bench": "tsx --env-file-if-exists=.env src/bench.ts",
+    "web": "npm run dev -w web",
+    "typecheck": "tsc --noEmit && npm run typecheck -w web",
+    "seed": "tsx --env-file-if-exists=.env src/scripts/seed.ts",
+    "model": "tsx src/scripts/model.ts",
+    "learning-bench": "tsx --env-file-if-exists=.env src/learning-bench.ts",
+    "summary-bench": "tsx --env-file-if-exists=.env src/summary-bench.ts",
+    "route-bench": "tsx --env-file-if-exists=.env src/route-bench.ts",
+    "conversa-longa": "bash src/scripts/conversa-longa.sh"
+  },
+  "keywords": [],
+  "type": "module",
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@langchain/core": "^1.5.1",
+    "@langchain/langgraph": "^1.7.5",
+    "@langchain/openai": "^1.8.5",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

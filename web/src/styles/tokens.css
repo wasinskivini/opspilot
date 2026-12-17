@@ -1,0 +1,50 @@
+/* Único lugar com valores de cor, espaço e texto (017, research R8). Cada cor traz o valor claro e o escuro na mesma linha;
+   o tema vem do sistema, ou de `data-theme` no <html>, pelo color-scheme. Contraste conferido em tokens.test.ts. */
+:root {
+  color-scheme: light dark;
+
+  --color-bg: light-dark(#e9eff1, #0f1d25);
+  --color-surface: light-dark(#ffffff, #182a34);
+  --color-text: light-dark(#10242e, #e4edf1);
+  --color-text-muted: light-dark(#465f6b, #a3b7c1);
+  --color-border: light-dark(#6b8390, #6f8794);
+  --color-divider: light-dark(#cbd7dc, #2c414d);
+  --color-accent: light-dark(#0a5a78, #7cc6e6);
+  --color-on-accent: light-dark(#ffffff, #06222e);
+  --color-focus: light-dark(#0a5a78, #7cc6e6);
+  --color-danger: light-dark(#a8201a, #ff9d91);
+  --color-success: light-dark(#1b663b, #86d6a4);
+  --color-backdrop: light-dark(#10242e, #000000);
+  --color-severity-critical: light-dark(#a5122a, #ff9aa5);
+  --color-severity-high: light-dark(#974000, #ffb27a);
+  --color-severity-medium: light-dark(#705100, #eccb6b);
+  --color-severity-low: light-dark(#465f6b, #a3b7c1);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  --text-small: 0.875rem;
+  --text-body: 1rem;
+  --text-lead: 1.25rem;
+  --text-title: 1.5rem;
+  --text-display: 2rem;
+  --weight-regular: 400;
+  --weight-strong: 600;
+
+  --font-body: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-code: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

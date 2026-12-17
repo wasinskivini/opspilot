@@ -1,0 +1,11 @@
+---
+description: "Design da interface web: hierarquia, espaçamento, estados vazios e de erro, dark mode e acessibilidade."
+globs: web/**
+alwaysApply: false
+---
+
+# Design da interface web
+
+Antes de criar ou alterar qualquer arquivo em `web/`, leia por inteiro @.github/instructions/design.instructions.md e siga o que está lá. É a fonte única das regras de design, compartilhada com o Copilot e o Claude Code: mude as regras lá, não aqui.
+
+O arquivo define a hierarquia da tela, a escala de espaçamento, o tratamento de carregando, vazio e erro (por `error.code` da API), os tokens de cor dos temas claro e escuro, os requisitos de WCAG 2.2 AA e a conferência final.

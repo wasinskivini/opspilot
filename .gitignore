@@ -1,0 +1,18 @@
+node_modules
+.env
+.env*
+!.env.example
+dist
+
+# Claude Code: configurações pessoais (permissões locais)
+.claude/settings.local.json
+
+# macOS
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+
+# Base SQLite local (OPSPILOT_DB, padrão data/opspilot.db) e restos da antiga base JSON
+data/
