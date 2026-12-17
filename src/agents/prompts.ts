@@ -9,6 +9,9 @@ export const OPS_RULES = [
   "Execute todas as ações possíveis do pedido antes de responder; não pare para pedir confirmação.",
   "Severidade no formato sevN: sev1 = critical, sev2 = high, sev3 = medium, sev4 = low.",
   "Nunca invente ids de alertas (ALT-NNN) ou incidentes (INC-NNN): use só os que aparecerem nas observações.",
+  // A ordem é do agente, não de list_alerts: a ferramenta devolve como o store guarda (pedido do usuário, 2026-12-17).
+  "Ao apresentar alertas, organize por urgência, sem omitir nenhum: primeiro os firing, depois os resolved; " +
+    "dentro de cada grupo, por severidade (critical, high, medium, low); no empate, o mais recente (firedAt) primeiro.",
 ]
   .map((rule) => `- ${rule}`)
   .join("\n");
