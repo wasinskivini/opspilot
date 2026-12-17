@@ -160,10 +160,13 @@ citando os dois caminhos) e §3 no GitHub (um teste quebrado não publica).
   dois além do necessário, e o README remete ao `CLAUDE.md` para a lista de comandos
 - [X] T014 Rodar `npm run typecheck` e `npm test` na raiz: verdes, com os testes da T001 mais os da T005, e os mesmos pulados.
   Rodar o [quickstart](./quickstart.md) §1 e §4
-- [ ] T015 Pedir ao usuário, com o que será feito por extenso, para criar o repositório `opspilot` no GitHub, ativar o Pages com a
+- [X] T015 Pedir ao usuário, com o que será feito por extenso, para criar o repositório `opspilot` no GitHub, ativar o Pages com a
   fonte "GitHub Actions" e fazer o primeiro push na `main`. Só com a aprovação: rodar o [quickstart](./quickstart.md) §2 e §3, e
   deixar o §5 para o usuário (gasta cota do OpenRouter e precisa do navegador dele). Anotar o resultado da primeira instalação em
   Linux em `specs/018-web-pages-deploy/research.md` R3
+  (2026-12-17: push aprovado; execução `50028307514` verde; `https://wasinskivini.github.io/opspilot/` e os três recursos
+  com 200, `.map`, `.env`, `package.json` e `src/` com 404. Pendentes, com o usuário: o §2 itens 3 (temas, no navegador) e 5 (logs
+  de permissões), o §3 (exige levar uma falha à `main`) e o §5)
 
 ---
 

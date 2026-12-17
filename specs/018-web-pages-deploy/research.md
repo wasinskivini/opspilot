@@ -54,6 +54,9 @@ versões antigas.
   e `lightningcss-linux-x64-gnu` (Vite), `@typescript/typescript-linux-x64` (tsc 7).
 - Medido: `npm@10.9.11 ci --ignore-scripts --dry-run --os=linux --cpu=x64 --libc=glibc` aceita o lockfile gerado pelo npm 12
   (337 pacotes). A execução real em Linux só é conferida na primeira execução do workflow ([quickstart](./quickstart.md) §2).
+- **Conferido em 2026-12-17** (execução `50028307514`, commit `ae1a179`): no `ubuntu-latest`, `npm ci --ignore-scripts`, tipos,
+  168 testes da tela, geração e conferência passaram; o job `build` levou 35 s e o `deploy`, 10 s. Do push à tela no ar: cerca de
+  1,5 minuto.
 
 **Alternatives considered**: `npm ci -w web` sozinho (o teste de contrato e o tsx vêm da raiz); instalar o npm 12 no runner (um
 passo a mais sem ganho medido); um contêiner local para conferir antes (o Docker não estava no ar nesta máquina).
