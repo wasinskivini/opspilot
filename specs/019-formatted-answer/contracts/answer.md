@@ -40,6 +40,8 @@ sem perder texto.
   `max-width: 70ch`; tabelas e código na largura da área.
 - `code`, `pre`: `--font-code`, fundo `--color-bg`, borda `--color-divider`.
 - Tabela: bordas `--color-divider`, cabeçalho em `--weight-strong`, células com `--space-2`, `tabular-nums`.
+- A tabela não se espreme: cabeçalhos e células curtas numa linha; célula com mais de 32 caracteres
+  (`td.answer-cell-long`) quebra entre palavras, com no mínimo `24ch`; o que passar da caixa rola dentro dela.
 - Link: `--color-accent`, sublinhado (não só cor), foco visível como o resto da tela.
 - `blockquote`: borda à esquerda `--color-border`, texto `--color-text-muted`.
 

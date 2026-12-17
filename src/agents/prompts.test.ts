@@ -20,7 +20,7 @@ describe("OPS_RULES", () => {
     const at = lines.findIndex((line) => line.includes("Markdown"));
     assert.ok(at >= 0, "falta a regra de formato");
     const rule = lines[at]!;
-    for (const term of [/Markdown simples/, /lista ou tabela/, /severidade por extenso/, /rotulada/, /tier/, /um nível/, /sem HTML/, /sem imagens/]) {
+    for (const term of [/Markdown simples/, /lista ou tabela/, /severidade por extenso/, /rotulada/, /tier/, /um nível/, /sem HTML/, /sem imagens/, /cabeçalho da coluna/]) {
       assert.match(rule, term);
     }
     assert.ok(at > lines.findIndex((line) => line.includes("urgência")), "vem depois da ordem por urgência");

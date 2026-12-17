@@ -33,6 +33,9 @@ export function safeHref(url: string): string | undefined {
   return /^https?:\/\//i.test(url) ? url : undefined;
 }
 
+/** A partir daqui, a célula é texto corrido (título, resumo) e pode quebrar entre palavras. */
+const LONG_CELL = 32;
+
 /** Todo título vira `h2`: a página tem o `h1`, e níveis copiados do modelo criariam saltos (research R5). */
 function Heading({ children }: { children?: ReactNode }) {
   return <h2 className="answer-heading">{children}</h2>;
@@ -49,6 +52,12 @@ const COMPONENTS: Components = {
     <div className="answer-scroll" role="group" aria-label={tableLabel(node)} tabIndex={0}>
       <table>{children}</table>
     </div>
+  ),
+  // Valores curtos (id, data, severidade) ficam numa linha; só texto longo quebra, e a tabela rola na caixa em vez de espremer.
+  td: ({ node, children, style }) => (
+    <td style={style} className={node && textOf(node).length > LONG_CELL ? "answer-cell-long" : undefined}>
+      {children}
+    </td>
   ),
   pre: ({ children }) => <pre tabIndex={0}>{children}</pre>,
   // Sem destino, o link da biblioteca seria `<a href="">`, que recarrega a tela; com destino, abre fora dela.

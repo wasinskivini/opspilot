@@ -14,7 +14,7 @@ export const OPS_RULES = [
     "dentro de cada grupo, por severidade (critical, high, medium, low); no empate, o mais recente (firedAt) primeiro.",
   // A war room formata a resposta (feature 019); HTML e imagens aparecem lá como texto.
   "Formate a resposta em Markdown simples: alertas e incidentes em lista ou tabela, com a severidade por extenso e rotulada " +
-    "(severidade: critical), sem confundir com o tier do serviço; no máximo títulos de um nível; sem HTML e sem imagens.",
+    "(severidade: critical; numa tabela, o cabeçalho da coluna já rotula), sem confundir com o tier do serviço; no máximo títulos de um nível; sem HTML e sem imagens.",
 ]
   .map((rule) => `- ${rule}`)
   .join("\n");

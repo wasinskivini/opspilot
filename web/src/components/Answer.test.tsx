@@ -46,6 +46,12 @@ describe("Markdown → elemento", () => {
     assert.equal(group.querySelector("tbody td code")!.textContent, "checkout-api");
   });
 
+  it("célula curta nunca quebra; só texto longo quebra, entre palavras", () => {
+    const long = "Pagamentos falhando por taxa de erro 5xx alta";
+    const cells = [...show(`| ID | Título | Aberto em |\n|---|---|---|\n| INC-003 | ${long} | 2026-12-08T12:06:47.806Z |`).querySelectorAll("td")];
+    assert.deepEqual(cells.map((td) => td.className), ["", "answer-cell-long", ""]);
+  });
+
   it("bloco de código: pre com foco, sem realce", () => {
     const pre = show(CODE).querySelector<HTMLElement>(":scope > pre")!;
     assert.equal(pre.tabIndex, 0);

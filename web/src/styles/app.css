@@ -333,9 +333,19 @@ main {
   white-space: pre;
 }
 
+/* A tabela não se espreme: cabeçalho e valores curtos numa linha, e o que passar da caixa rola dentro dela. */
+.answer-scroll :is(th, td) {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
 .answer-scroll td {
   font-variant-numeric: tabular-nums;
-  overflow-wrap: normal;
+}
+
+.answer-scroll td.answer-cell-long {
+  min-width: 24ch;
+  white-space: normal;
 }
 
 .visually-hidden {
