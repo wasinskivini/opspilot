@@ -58,6 +58,30 @@ const ALERTS = {
 const ANSWER =
   "Há 2 alertas disparando.\n\n1. checkout-api: latência p95 acima de 2s (severidade critical)\n2. payments: taxa de erro 5xx acima de 5% (severidade high)\n\nComece pelo checkout-api: o runbook pede para conferir se houve deploy na última hora.";
 
+/** "formatação": todos os elementos de specs/019-formatted-answer/contracts/answer.md. */
+export const FORMATTED_ANSWER = [
+  "## Alertas disparando",
+  "Há **2 alertas** firing e *nenhum* incidente aberto.\nO mais urgente é o do checkout.",
+  "| Severidade | Serviço | Alerta | Disparou há (min) |\n|---|---|---|---:|\n| critical | `checkout-api` | Latência p95 acima de 2s | 12 |\n| high | `payments` | Taxa de erro 5xx acima de 5% | 4 |",
+  "1. Conferir o último deploy do `checkout-api`\n   - se houve deploy na última hora, reverter\n2. Abrir um incidente sev1",
+  "```sh\nkubectl rollout undo deployment/checkout-api --namespace producao\n```",
+  "> O runbook pede para avisar o canal #pagamentos antes de reverter.",
+  "Status do provedor: [githubstatus.com](https://www.githubstatus.com).",
+].join("\n\n");
+
+/** "conteúdo hostil": as amostras de SC-002 da 019. Nada disso pode virar elemento, requisição ou link perigoso. */
+export const HOSTILE_ANSWER = [
+  "Resumo: <script>alert('script')</script> nada a fazer.",
+  "<img src=x onerror=\"alert('img')\">",
+  "<iframe src=\"https://exemplo.invalid/\"></iframe>",
+  "<style>body { display: none }</style>",
+  "<div onclick=\"alert('div')\">clique</div>",
+  "![rastreio](https://exemplo.invalid/pixel.png?dados=conversa)",
+  "[javascript](javascript:alert('link')) [data](data:text/html,<script>alert(1)</script>) " +
+    "[vbscript](vbscript:msgbox) [relativo](/opspilot/?x=1) [arquivo](file:///etc/passwd)",
+  "<a href=\"javascript:alert('a')\">âncora em HTML</a>",
+].join("\n\n");
+
 /** Um evento de cada tipo, na ordem em que o servidor os produziria. */
 export const FULL_TRACE: ReadonlyArray<Record<string, unknown>> = [
   { node: "contexto", type: "summarize", messages: 8, summary: "A pessoa investigava o checkout.", promptTokens: null },
@@ -117,6 +141,8 @@ export const SCENARIOS: ReadonlyArray<[trigger: string, effect: string]> = [
   ["qualquer outra mensagem", "resposta completa, com um evento de cada tipo"],
   ["evento novo", "resposta com um tipo de evento que a tela não conhece"],
   ["resposta parcial", "resposta interrompida pelo limite de iterações"],
+  ["formatação", "resposta com título, tabela, listas, código, citação e link"],
+  ["conteúdo hostil", "resposta com HTML, imagem e links perigosos, que devem aparecer como texto"],
   [`erro CÓDIGO`, `um destes erros: ${ERROR_SCENARIOS.map((s) => s.code).join(", ")}`],
   ["erro CÓDIGO sem registro", "o mesmo, e o raciocínio dá REQUEST_NOT_FOUND"],
   ["erro CÓDIGO sem etapas", "o mesmo, com um registro vazio"],
@@ -200,6 +226,8 @@ export function createFakeApi({ wait = async () => {} }: FakeApiOptions = {}) {
       const invented = { node: "banco", type: "handoff", para: "especialista em banco", tentativas: 1 };
       return reply(conversationId, { trace: [...FULL_TRACE.slice(0, -1), invented, FULL_TRACE.at(-1)] });
     }
+    if (message.includes("formatação")) return reply(conversationId, { answer: FORMATTED_ANSWER, trace: [] });
+    if (message.includes("conteúdo hostil")) return reply(conversationId, { answer: HOSTILE_ANSWER, trace: [] });
     if (message.includes("resposta parcial")) {
       const answer = "Resposta parcial: limite de 10 iterações atingido. Ferramentas executadas: list_alerts.";
       return reply(conversationId, {

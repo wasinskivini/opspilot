@@ -12,6 +12,9 @@ export const OPS_RULES = [
   // A ordem é do agente, não de list_alerts: a ferramenta devolve como o store guarda (pedido do usuário, 2026-12-17).
   "Ao apresentar alertas, organize por urgência, sem omitir nenhum: primeiro os firing, depois os resolved; " +
     "dentro de cada grupo, por severidade (critical, high, medium, low); no empate, o mais recente (firedAt) primeiro.",
+  // A war room formata a resposta (feature 019); HTML e imagens aparecem lá como texto.
+  "Formate a resposta em Markdown simples: alertas e incidentes em lista ou tabela, com a severidade por extenso e rotulada " +
+    "(severidade: critical), sem confundir com o tier do serviço; no máximo títulos de um nível; sem HTML e sem imagens.",
 ]
   .map((rule) => `- ${rule}`)
   .join("\n");

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { TraceResult } from "../api/client.ts";
 import type { ApprovalItem, Decision, Item } from "../chat/state.ts";
+import { Answer } from "./Answer.tsx";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { EntryTime } from "./EntryTime.tsx";
 import { ErrorNotice, type ErrorHandlers } from "./ErrorNotice.tsx";
@@ -72,7 +73,7 @@ function content(item: Item, { onDecide, errorHandlers, loadRequest }: Omit<Conv
         <>
           <p className="author">Copiloto</p>
           {item.partial && <p className="partial">Resposta parcial: o copiloto parou antes de terminar.</p>}
-          <p className="prose">{item.text}</p>
+          <Answer text={item.text} />
           <Reasoning trace={item.trace} />
         </>
       );

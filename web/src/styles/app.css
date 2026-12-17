@@ -243,6 +243,110 @@ main {
   white-space: pre-wrap;
 }
 
+/* Resposta do copiloto (019, contracts/answer.md): o Markdown formatado. */
+
+.answer {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.answer :is(p, li, blockquote, .answer-heading) {
+  max-width: 70ch;
+}
+
+/* Uma quebra simples do texto continua quebra; só no parágrafo, onde a biblioteca não põe quebras entre elementos. */
+.answer p {
+  white-space: pre-line;
+}
+
+.answer .answer-heading {
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.answer :is(ul, ol) {
+  display: grid;
+  gap: var(--space-1);
+  padding-inline-start: var(--space-6);
+}
+
+.answer ul {
+  list-style: disc;
+}
+
+.answer ol {
+  list-style: decimal;
+}
+
+.answer li > :is(ul, ol) {
+  margin-top: var(--space-1);
+}
+
+.answer li:has(> input[type="checkbox"]) {
+  list-style: none;
+}
+
+.answer input[type="checkbox"] {
+  margin-inline-end: var(--space-2);
+}
+
+.answer blockquote {
+  padding-inline-start: var(--space-3);
+  border-inline-start: 3px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.answer hr {
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.answer a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.answer :not(pre) > code {
+  padding: 0 var(--space-1);
+  border-radius: 0.25rem;
+  background: var(--color-bg);
+}
+
+.answer pre,
+.answer-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.answer pre {
+  padding: var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: 0.25rem;
+  background: var(--color-bg);
+}
+
+.answer pre code {
+  overflow-wrap: normal;
+  white-space: pre;
+}
+
+.answer-scroll td {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .partial {
   color: var(--color-severity-medium);
   font-weight: var(--weight-strong);

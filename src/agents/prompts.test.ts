@@ -14,4 +14,15 @@ describe("OPS_RULES", () => {
   it("a ordem não pode custar itens da lista", () => {
     assert.match(OPS_RULES, /sem omitir nenhum/);
   });
+
+  it("pede Markdown simples, que a war room formata (019), depois da ordem por urgência", () => {
+    const lines = OPS_RULES.split("\n");
+    const at = lines.findIndex((line) => line.includes("Markdown"));
+    assert.ok(at >= 0, "falta a regra de formato");
+    const rule = lines[at]!;
+    for (const term of [/Markdown simples/, /lista ou tabela/, /severidade por extenso/, /rotulada/, /tier/, /um nível/, /sem HTML/, /sem imagens/]) {
+      assert.match(rule, term);
+    }
+    assert.ok(at > lines.findIndex((line) => line.includes("urgência")), "vem depois da ordem por urgência");
+  });
 });

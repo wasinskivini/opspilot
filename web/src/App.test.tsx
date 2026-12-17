@@ -20,7 +20,7 @@ const ask = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
   await user.keyboard("{Enter}");
 };
 /** A resposta em si; o mesmo texto está também no raciocínio, recolhido. */
-const ANSWER = { selector: ".entry-body > .prose" };
+const ANSWER = { selector: ".entry-body > .answer > p" };
 const answered = () => within(log()).findByText(/Há 2 alertas disparando/, ANSWER);
 const chats = (api: ReturnType<typeof createFakeApi>) => api.received.filter((r) => r.url.endsWith("/chat"));
 
@@ -159,13 +159,37 @@ describe("US1: conversar", () => {
     assert.deepEqual(chats(api)[2]!.body, { message: "erro CONVERSATION_NOT_FOUND" });
   });
 
-  it("o que vem da API é texto, nunca HTML", async () => {
-    const html = '<img src=x onerror="alert(1)"> **negrito**';
-    const body = { requestId: "r", conversationId: "c", answer: html, stoppedBy: "answer", trace: [] };
+  it("o HTML que vem da API é texto, nunca elemento; o Markdown é formatado (019)", async () => {
+    const html = '<img src=x onerror="alert(1)">';
+    const body = { requestId: "r", conversationId: "c", answer: `${html} **negrito**`, stoppedBy: "answer", trace: [] };
     render(<App fetch={async () => new Response(JSON.stringify(body))} />);
     await ask(userEvent.setup(), "oi");
-    assert.ok(await within(log()).findByText(html));
+    const strong = await within(log()).findByText("negrito", { selector: ".answer strong" });
+    assert.ok(strong.closest("p")!.textContent!.includes(html));
     assert.equal(document.querySelector("img"), null);
+  });
+
+  it("a resposta vem formatada; a mensagem de quem pergunta, não (019)", async () => {
+    const { user } = open();
+    await ask(user, "formatação **minha**");
+    const table = await within(log()).findByRole("table");
+    const answer = table.closest<HTMLElement>(".answer")!;
+    assert.ok(answer.querySelector("h2.answer-heading") && answer.querySelector("ol ul") && answer.querySelector("pre code"));
+    assert.ok(answer.querySelector("blockquote") && answer.querySelector("td code"));
+    assert.doesNotMatch(answer.textContent!, /\*\*|\|---|```|^#/m);
+    assert.ok(within(log()).getByText("formatação **minha**", { selector: ".prose" }));
+    await assertAccessible();
+  });
+
+  it("conteúdo hostil na resposta: nada executa, nada carrega, nenhum link perigoso (019, SC-002)", async () => {
+    const { user } = open();
+    await ask(user, "conteúdo hostil");
+    const answer = (await within(log()).findByText(/Resumo:/, { selector: ".answer > p" })).closest(".answer")!;
+    assert.equal(document.querySelectorAll("script, img, iframe, style, link, object, embed").length, 0);
+    assert.equal(document.querySelectorAll("[onclick], [onerror]").length, 0);
+    for (const a of document.querySelectorAll("a")) assert.match(a.getAttribute("href")!, /^https?:\/\//);
+    assert.ok(answer.textContent!.includes("<script>alert('script')</script>"));
+    assert.ok(answer.textContent!.includes("rastreio"));
   });
 });
 

@@ -256,7 +256,8 @@ qualquer site visitado pelo plantonista abrir incidentes e ler conversas.
 - **Rota do agente**: quem escolhe é o roteador. A tela não oferece estratégia nem reflexão.
 - **Recarregar a página** limpa a conversa da tela: a API não tem consulta de conversas. Cancelar um pedido em andamento também
   fica fora.
-- **Texto das respostas**: exibido com as quebras de linha preservadas, sem formatação de Markdown.
+- **Texto das respostas**: exibido com as quebras de linha preservadas, sem formatação de Markdown. *Revisto pela 019*
+  (`specs/019-formatted-answer/`): a resposta do copiloto passa a ser formatada; a mensagem de quem pergunta continua literal.
 - **URL padrão**: o endereço local padrão da API (`http://127.0.0.1:3000`).
 - **Publicação**: a feature entrega a tela pronta para ser servida sob `/opspilot/`. Escolher a hospedagem e publicar ficam fora.
 - **Dependências**: `POST /chat` (003 e deltas), `GET /requests/:id` (015) e as instruções de design.
