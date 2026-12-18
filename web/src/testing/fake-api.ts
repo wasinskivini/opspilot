@@ -187,7 +187,7 @@ export function createFakeApi({ wait = async () => {} }: FakeApiOptions = {}) {
     if (message.includes("sem registro")) return;
     records.set(requestId, {
       requestId, startedAt: new Date().toISOString(), durationMs: 180_000, outcome: "failed", status, errorCode,
-      conversationId: null, userId: null, message, strategy: "plan-and-execute", stoppedBy: null, metrics: null, trace,
+      conversationId: null, userId: null, client: null, message, strategy: "plan-and-execute", stoppedBy: null, metrics: null, trace,
     });
   }
 

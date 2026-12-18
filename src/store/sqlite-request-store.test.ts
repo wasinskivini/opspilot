@@ -39,6 +39,8 @@ const record = (over: Partial<RequestRecord> = {}): RequestRecord => ({
   message: "quais alertas?",
   route: "react",
   stoppedBy: "answer",
+  client: null,
+  messageId: null,
   metrics: METRICS,
   events: [
     { node: "roteador", type: "route", route: "react", reason: "consulta", source: "router" },
@@ -189,8 +191,8 @@ describe("SqliteRequestStore: listSince (016)", () => {
     await store.save(at(THIRD, "2026-12-15T11:59:59.999Z"));
     await store.save(at(ID, "2026-12-15T12:00:00.000Z"));
     assert.deepEqual(await store.listSince("2026-12-15T12:00:00.000Z"), [
-      { route: "react", model: "p/principal", switchedFrom: null, outcome: "completed", durationMs: 820.5, promptTokens: 1500 },
-      { route: null, model: null, switchedFrom: null, outcome: "failed", durationMs: 820.5, promptTokens: null },
+      { route: "react", model: "p/principal", switchedFrom: null, outcome: "completed", durationMs: 820.5, promptTokens: 1500, client: null },
+      { route: null, model: null, switchedFrom: null, outcome: "failed", durationMs: 820.5, promptTokens: null, client: null },
     ]);
     assert.deepEqual(await store.listSince("2027-01-01T00:00:00.000Z"), []);
   });
@@ -257,5 +259,92 @@ describe("SqliteRequestStore: base", () => {
     first._db.exec("ALTER TABLE requests ADD COLUMN extra TEXT");
     first.close();
     assert.throws(() => new SqliteRequestStore(path), (e: unknown) => e instanceof StoreUnavailableError && /requests/.test(e.message));
+  });
+});
+
+describe("SqliteRequestStore: origem do A2A (021, contracts/http.md)", () => {
+  const A2A = { client: "deploy", messageId: "m-1", userId: null } as const;
+  const origins = (store: SqliteRequestStore) => store._db.prepare("SELECT * FROM request_origins").all();
+
+  it("1. pedido do /chat: client e messageId null, e nenhuma origem", async () => {
+    const store = memory();
+    await store.save(record());
+    const loaded = await store.load(ID);
+    assert.equal(loaded.client, null);
+    assert.equal(loaded.messageId, null);
+    assert.deepEqual(origins(store), []);
+  });
+
+  it("2. pedido do A2A: grava e lê a origem, na mesma transação", async () => {
+    const store = memory();
+    await store.save(record(A2A));
+    assert.deepEqual(await store.load(ID), record(A2A));
+    assert.equal(origins(store).length, 1);
+
+    // Se a origem falhar, nada fica: nem o pedido, nem os eventos.
+    store._db.exec("CREATE TRIGGER falha BEFORE INSERT ON request_origins BEGIN SELECT RAISE(ABORT, 'falha'); END");
+    await assert.rejects(store.save(record({ ...A2A, id: OTHER, messageId: "m-2" })));
+    await assert.rejects(store.load(OTHER), RequestNotFoundError);
+    assert.equal(count(store, "requests"), 1);
+    assert.equal(count(store, "trace_events"), record().events.length);
+  });
+
+  it("os dois campos vêm juntos", async () => {
+    const store = memory();
+    for (const half of [{ client: "deploy", messageId: null }, { client: null, messageId: "m-1" }]) {
+      await assert.rejects(store.save(record(half)));
+    }
+  });
+
+  it("3. a mesma mensagem do mesmo cliente duas vezes: o segundo save lança e não grava", async () => {
+    const store = memory();
+    await store.save(record(A2A));
+    await assert.rejects(store.save(record({ ...A2A, id: OTHER })));
+    await assert.rejects(store.load(OTHER), RequestNotFoundError);
+    // Outro cliente pode usar o mesmo messageId.
+    await store.save(record({ ...A2A, id: OTHER, client: "orquestrador" }));
+    assert.equal(await store.findByMessage("deploy", "m-1"), ID);
+    assert.equal(await store.findByMessage("orquestrador", "m-1"), OTHER);
+    assert.equal(await store.findByMessage("deploy", "m-9"), null);
+  });
+
+  it("4. loadFor: só o pedido do próprio cliente", async () => {
+    const store = memory();
+    await store.save(record(A2A));
+    await store.save(record({ id: OTHER }));
+    assert.deepEqual(await store.loadFor("deploy", ID), record(A2A));
+    await assert.rejects(store.loadFor("orquestrador", ID), RequestNotFoundError);
+    await assert.rejects(store.loadFor("deploy", OTHER), RequestNotFoundError);
+    await assert.rejects(store.loadFor("deploy", "nao-existe"), RequestNotFoundError);
+  });
+
+  it("5. ownsContext: só o cliente que tem pedido naquela conversa", async () => {
+    const store = memory();
+    await store.save(record({ ...A2A, conversationId: "c-a2a" }));
+    await store.save(record({ id: OTHER, conversationId: "c-chat" }));
+    assert.equal(await store.ownsContext("deploy", "c-a2a"), true);
+    assert.equal(await store.ownsContext("orquestrador", "c-a2a"), false);
+    assert.equal(await store.ownsContext("deploy", "c-chat"), false);
+    assert.equal(await store.ownsContext("deploy", "c-nenhuma"), false);
+  });
+
+  it("listSince traz o cliente", async () => {
+    const store = memory();
+    await store.save(record(A2A));
+    await store.save(record({ id: OTHER, startedAt: "2026-12-15T18:41:00.000Z" }));
+    assert.deepEqual((await store.listSince("2026-12-15T00:00:00.000Z")).map((f) => f.client), ["deploy", null]);
+  });
+
+  it("6. uma base de antes da 021 abre, ganha a tabela e não perde os pedidos", async () => {
+    const path = await tempDb();
+    const first = new SqliteRequestStore(path);
+    await first.save(record());
+    first._db.exec("DROP TABLE request_origins");
+    first.close();
+    const second = new SqliteRequestStore(path);
+    assert.deepEqual(await second.load(ID), record());
+    await second.save(record({ ...A2A, id: OTHER }));
+    assert.equal((await second.loadFor("deploy", OTHER)).client, "deploy");
+    second.close();
   });
 });

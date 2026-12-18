@@ -38,6 +38,11 @@ export interface BuildInput {
   facts: readonly RecalledMemory[];
   /** A mensagem atual: nunca é cortada. */
   message: string;
+  /**
+   * Quem pede e o que pode, pelo canal (o A2A, 021, research R6). Vai no começo da seção da mensagem, nunca é cortado e não
+   * é gravado na conversa.
+   */
+  preface?: string | undefined;
 }
 
 export interface SectionUsage {
@@ -121,7 +126,8 @@ function fitToBudget<T>({ items, content, budget, cut }: Section<T>): { items: r
 }
 
 /** Cada seção é cortada só pelo próprio teto: a folga de uma não passa para outra. */
-export function buildContext({ summary, messages, facts, message }: BuildInput, budget: ContextBudget): BuildContext {
+export function buildContext({ summary, messages, facts, message: own, preface }: BuildInput, budget: ContextBudget): BuildContext {
+  const message = preface === undefined ? own : `${preface}\n\n${own}`;
   const fitted = {
     summary: fitToBudget({ items: summary === null ? [] : [summary], content: (s) => s, budget: budget.summary, cut: never }),
     history: fitToBudget({ items: messages, content: (m) => m.content, budget: budget.history, cut: oldestFirst }),

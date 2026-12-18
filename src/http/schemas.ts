@@ -78,6 +78,8 @@ export const RequestResponse = z.object({
   errorCode: z.string().min(1).nullable(),
   conversationId: z.string().min(1).nullable(),
   userId: z.string().min(1).nullable(),
+  /** O cliente do A2A que fez a tarefa (021); `null` num pedido do /chat. */
+  client: z.string().min(1).nullable(),
   message: z.string(),
   strategy: z.string().min(1).nullable(),
   stoppedBy: RunResult.shape.stoppedBy.nullable(),
@@ -110,6 +112,10 @@ export const StatsResponse = z.object({
   ...summaryShape,
   byRoute: z.array(z.object({ route: z.string().nullable(), ...summaryShape })),
   byModel: z.array(z.object({ model: z.string().nullable(), ...summaryShape })),
+  /** 021: sempre `chat` e `a2a`, nesta ordem. */
+  byChannel: z.array(z.object({ channel: z.enum(["chat", "a2a"]), ...summaryShape })),
+  /** 021: só os clientes do A2A com pedidos na janela. */
+  byClient: z.array(z.object({ client: z.string().min(1), ...summaryShape })),
 });
 export type StatsResponse = z.infer<typeof StatsResponse>;
 

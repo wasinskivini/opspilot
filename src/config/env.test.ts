@@ -6,6 +6,8 @@ import {
   DEFAULT_DB_PATH,
   DEFAULT_CORS_ORIGIN,
   DEFAULT_OPENROUTER_MODEL,
+  DEFAULT_A2A_TASKS_PER_HOUR,
+  loadA2aEnv,
   loadContextEnv,
   loadCorsEnv,
   loadOpenRouterEnv,
@@ -247,6 +249,83 @@ describe("loadCorsEnv (017)", () => {
       assert.deepEqual(e.variables, ["OPSPILOT_CORS_ORIGINS"], item);
       assert.match(e.message, /OPSPILOT_CORS_ORIGINS: o item 2 /, item);
       if (item.length > 4) assert.ok(!e.message.includes(item), item);
+    }
+  });
+});
+
+describe("loadA2aEnv (021)", () => {
+  const KEY_R = "r".repeat(32);
+  const KEY_W = "W_w-0123456789abcdef0123456789abcdef";
+  const server = { host: "127.0.0.1", port: 3000 };
+  const load = (env: Record<string, string | undefined>) => loadA2aEnv(env, server);
+
+  it("vazia ou ausente: desabilitado, com os padrões", () => {
+    for (const blank of [undefined, "", "  "]) {
+      assert.deepEqual(load({ OPSPILOT_A2A_CLIENTS: blank }), {
+        clients: [],
+        tasksPerHour: DEFAULT_A2A_TASKS_PER_HOUR,
+        url: "http://127.0.0.1:3000/a2a",
+      });
+    }
+    assert.equal(DEFAULT_A2A_TASKS_PER_HOUR, 30);
+  });
+
+  it("lê os clientes, aparados, e as outras variáveis", () => {
+    const config = load({
+      OPSPILOT_A2A_CLIENTS: ` deploy:read:${KEY_R} , orquestrador:write:${KEY_W}`,
+      OPSPILOT_A2A_TASKS_PER_HOUR: "5",
+      OPSPILOT_A2A_URL: "https://opspilot.exemplo.com/a2a",
+    });
+    assert.deepEqual(config, {
+      clients: [
+        { name: "deploy", permission: "read", key: KEY_R },
+        { name: "orquestrador", permission: "write", key: KEY_W },
+      ],
+      tasksPerHour: 5,
+      url: "https://opspilot.exemplo.com/a2a",
+    });
+  });
+
+  it("o endereço padrão segue HOST e PORT", () => {
+    assert.equal(loadA2aEnv({}, { host: "0.0.0.0", port: 8080 }).url, "http://0.0.0.0:8080/a2a");
+    assert.equal(loadA2aEnv({}, { host: "::1", port: 3000 }).url, "http://[::1]:3000/a2a");
+  });
+
+  it("item fora do formato impede a subida, com a posição e sem a chave", () => {
+    const invalid = [
+      `deploy:admin:${KEY_R}`, // permissão desconhecida
+      "deploy:read:curta", // chave curta
+      `Deploy:read:${KEY_R}`, // nome com maiúscula
+      `d:read:${KEY_R}`, // nome curto demais
+      `deploy:read:${KEY_R}!`, // caractere fora do conjunto
+      `deploy:read`, // sem chave
+      `deploy:read:${KEY_R}:extra`,
+      `deploy:read:${"k".repeat(257)}`,
+    ];
+    for (const item of invalid) {
+      const error = errorOf(() => load({ OPSPILOT_A2A_CLIENTS: `outro:read:${KEY_W},${item}` }));
+      assert.deepEqual(error.variables, ["OPSPILOT_A2A_CLIENTS"], item);
+      assert.match(error.message, /item 2/, item);
+      assert.ok(!error.message.includes(KEY_R) && !error.message.includes(KEY_W), item);
+      assert.ok(!error.message.includes("curta"), item);
+    }
+  });
+
+  it("nome ou chave repetidos impedem a subida, sem a chave", () => {
+    const sameKey = errorOf(() => load({ OPSPILOT_A2A_CLIENTS: `a1:read:${KEY_R},b2:write:${KEY_W},c3:read:${KEY_R}` }));
+    assert.match(sameKey.message, /itens 1 e 3 têm a mesma chave/);
+    assert.ok(!sameKey.message.includes(KEY_R));
+    const sameName = errorOf(() => load({ OPSPILOT_A2A_CLIENTS: `a1:read:${KEY_R},a1:write:${KEY_W}` }));
+    assert.match(sameName.message, /itens 1 e 2 têm o mesmo nome/);
+    assert.ok(!sameName.message.includes(KEY_W));
+  });
+
+  it("limite e endereço inválidos impedem a subida mesmo com o A2A desabilitado", () => {
+    for (const value of ["0", "1001", "1.5", "muitas"]) {
+      assert.deepEqual(errorOf(() => load({ OPSPILOT_A2A_TASKS_PER_HOUR: value })).variables, ["OPSPILOT_A2A_TASKS_PER_HOUR"]);
+    }
+    for (const value of ["opspilot.exemplo.com/a2a", "ftp://x/a2a", "não é url"]) {
+      assert.deepEqual(errorOf(() => load({ OPSPILOT_A2A_URL: value })).variables, ["OPSPILOT_A2A_URL"]);
     }
   });
 });

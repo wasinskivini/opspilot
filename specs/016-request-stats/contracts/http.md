@@ -2,6 +2,10 @@
 
 > **Mudado na 017**: um navegador fora das [origens permitidas](../../017-war-room-web/contracts/cors.md) recebe 403 `ORIGIN_NOT_ALLOWED`, em toda rota. Nas permitidas, a
 > resposta ganha os cabeçalhos CORS e `Connection: close`. Sem `Origin`, só entra `Vary: Origin`.
+>
+> **Mudado na 021**: o corpo ganha `byChannel` (sempre `chat` e `a2a`, nesta ordem) e `byClient` (os clientes A2A da janela), com
+> o mesmo resumo dos outros grupos ([021/http.md](../../021-a2a-server/contracts/http.md)). O total passa a contar também as
+> tarefas do A2A.
 
 `GET /stats?since=24h`. `since`: inteiro de 1 a 99999 com `m` (minutos), `h` (horas) ou `d` (dias). Padrão: `24h`.
 

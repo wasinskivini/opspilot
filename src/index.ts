@@ -11,7 +11,17 @@ import { createModels } from "./agents/model.ts";
 import { createSummarizer, summaryCap } from "./agents/summary.ts";
 import { createTools } from "./agents/tools.ts";
 import { STORE_KINDS, type StoreKind } from "./arena.ts";
-import { ConfigError, loadContextEnv, loadCorsEnv, loadOpenRouterEnv, loadServerEnv, loadStoreEnv } from "./config/env.ts";
+import { readFileSync } from "node:fs";
+import {
+  ConfigError,
+  loadA2aEnv,
+  loadContextEnv,
+  loadCorsEnv,
+  loadOpenRouterEnv,
+  loadServerEnv,
+  loadStoreEnv,
+  type A2aConfig,
+} from "./config/env.ts";
 import { createRouter } from "./graph/router.ts";
 import { ROUTES } from "./graph/routes.ts";
 import { createApp, listen } from "./http/server.ts";
@@ -155,6 +165,28 @@ export async function shutdown({
 }
 
 // ---------------------------------------------------------------------------------------------
+// A2A (021)
+// ---------------------------------------------------------------------------------------------
+
+/** A versão do ops-pilot, publicada no cartão do A2A. */
+const PACKAGE_VERSION = z
+  .object({ version: z.string().min(1) })
+  .parse(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))).version;
+
+const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
+
+/** Fora do loopback, as chaves trafegariam sem cifra (FR-019). */
+export const isLoopback = (host: string): boolean => LOOPBACK.has(host);
+
+/** O trecho da linha de subida sobre o A2A, sem nomes nem chaves. */
+export function a2aSummary({ clients }: A2aConfig): string {
+  if (clients.length === 0) return "A2A desabilitado";
+  const reads = clients.filter((c) => c.permission === "read").length;
+  const plural = clients.length === 1 ? "cliente" : "clientes";
+  return `A2A: ${clients.length} ${plural} (${reads} leitura, ${clients.length - reads} escrita)`;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Execução
 // ---------------------------------------------------------------------------------------------
 
@@ -165,12 +197,14 @@ async function main(argv: string[]): Promise<number | undefined> {
   let address;
   let budget;
   let origins;
+  let a2a;
   try {
     const args = parseServerArgs(argv);
     config = loadOpenRouterEnv(process.env);
     address = loadServerEnv(process.env);
     budget = loadContextEnv(process.env);
     origins = loadCorsEnv(process.env);
+    a2a = loadA2aEnv(process.env, address);
     opened = openStores(args.store, args.store === "memory" ? ":memory:" : loadStoreEnv(process.env).dbPath);
   } catch (e) {
     if (e instanceof ServerUsageError || e instanceof ConfigError || e instanceof StoreUnavailableError) {
@@ -204,6 +238,7 @@ async function main(argv: string[]): Promise<number | undefined> {
     budget,
     origins,
     log,
+    a2a: { config: a2a, version: PACKAGE_VERSION },
   });
   let server: Server;
   try {
@@ -213,7 +248,9 @@ async function main(argv: string[]): Promise<number | undefined> {
     opened.close();
     return 2;
   }
-  console.log(`OpsPilot ouvindo em http://${address.host}:${address.port} (store: ${opened.label})`);
+  // Antes da linha de subida: quem lê o terminal vê o aviso junto dela.
+  if (a2a.clients.length > 0 && !isLoopback(address.host)) log({ event: "a2a.insecure_host", host: address.host });
+  console.log(`OpsPilot ouvindo em http://${address.host}:${address.port} (store: ${opened.label}; ${a2aSummary(a2a)})`);
 
   // `process.exit`: um download de modelo travado não segura o processo. O encerramento tem limite, então um
   // sinal repetido é ignorado (pelo npm, um Ctrl+C pode chegar duas vezes).

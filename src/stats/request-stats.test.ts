@@ -6,6 +6,7 @@ import { isFree, percentile, requestStats, windowStart } from "./request-stats.t
 
 const fact = (over: Partial<RequestFacts> = {}): RequestFacts => ({
   route: "react",
+  client: null,
   model: "p/a:free",
   switchedFrom: null,
   outcome: "completed",
@@ -45,6 +46,15 @@ describe("percentile: posição mais próxima", () => {
   });
 });
 
+const EMPTY = {
+  total: 0,
+  errors: 0,
+  promptTokens: 0,
+  costUsd: 0,
+  durationMs: { p50: null, p95: null },
+  unknown: { promptTokens: 0, costUsd: 0 },
+};
+
 describe("requestStats", () => {
   it("sem pedidos: zeros, tempos null e nenhum grupo", () => {
     assert.deepEqual(requestStats([]), {
@@ -56,6 +66,11 @@ describe("requestStats", () => {
       unknown: { promptTokens: 0, costUsd: 0 },
       byRoute: [],
       byModel: [],
+      byChannel: [
+        { channel: "chat", ...EMPTY },
+        { channel: "a2a", ...EMPTY },
+      ],
+      byClient: [],
     });
   });
 
@@ -104,5 +119,35 @@ describe("requestStats", () => {
     const stats = requestStats([fact({ route: null, model: null, promptTokens: null, outcome: "failed" })]);
     assert.deepEqual([stats.promptTokens, stats.costUsd, stats.unknown], [null, null, { promptTokens: 1, costUsd: 1 }]);
     assert.deepEqual([stats.byRoute[0]!.route, stats.byModel[0]!.model], [null, null]);
+  });
+
+  it("por canal (021): sempre chat e a2a, nesta ordem, mesmo com total 0", () => {
+    const onlyChat = requestStats([fact(), fact()]);
+    assert.deepEqual(onlyChat.byChannel.map((g) => [g.channel, g.total]), [["chat", 2], ["a2a", 0]]);
+    const mixed = requestStats([
+      fact({ client: "deploy", outcome: "failed" }),
+      fact({ client: "orquestrador" }),
+      fact({ client: "deploy" }),
+      fact(),
+    ]);
+    assert.deepEqual(mixed.byChannel.map((g) => [g.channel, g.total, g.errors]), [["chat", 1, 0], ["a2a", 3, 1]]);
+    const onlyA2a = requestStats([fact({ client: "deploy" })]);
+    assert.deepEqual(onlyA2a.byChannel.map((g) => [g.channel, g.total]), [["chat", 0], ["a2a", 1]]);
+  });
+
+  it("por cliente (021): só os da janela, do maior total para o menor e, no empate, pelo nome", () => {
+    const stats = requestStats([
+      fact({ client: "zeta" }),
+      fact({ client: "alfa" }),
+      fact({ client: "deploy", promptTokens: 5 }),
+      fact({ client: "deploy", outcome: "failed" }),
+      fact(),
+    ]);
+    assert.deepEqual(stats.byClient.map((g) => [g.client, g.total, g.errors, g.promptTokens]), [
+      ["deploy", 2, 1, 15],
+      ["alfa", 1, 0, 10],
+      ["zeta", 1, 0, 10],
+    ]);
+    assert.deepEqual(requestStats([fact()]).byClient, []);
   });
 });

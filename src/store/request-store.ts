@@ -37,15 +37,20 @@ export const RequestRecord = z
     /** `null` se o pedido acabou antes de o roteador decidir. */
     route: z.string().min(1).nullable(),
     stoppedBy: z.string().min(1).nullable(),
+    /** O cliente do A2A (021); `null` num pedido do /chat. Vem junto com `messageId`. */
+    client: z.string().min(1).nullable(),
+    /** O `messageId` da mensagem do A2A, para a idempotência (021, research R9). */
+    messageId: z.string().min(1).nullable(),
     /** `null` se a estratégia não devolveu resultado. */
     metrics: RequestMetrics.nullable(),
     events: z.array(StoredEvent),
   })
-  .superRefine(({ outcome, status, errorCode, stoppedBy, metrics }, ctx) => {
+  .superRefine(({ outcome, status, errorCode, stoppedBy, metrics, client, messageId }, ctx) => {
     const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
     if ((status === null) !== (outcome === "client_closed")) issue("status", "null só em client_closed, e sempre nele");
     if ((errorCode !== null) !== (outcome === "failed")) issue("errorCode", "presente só em failed, e sempre nele");
     if ((stoppedBy === null) !== (metrics === null)) issue("metrics", "stoppedBy e metrics vêm juntos");
+    if ((client === null) !== (messageId === null)) issue("messageId", "client e messageId vêm juntos");
   });
 export type RequestRecord = z.infer<typeof RequestRecord>;
 
@@ -59,6 +64,8 @@ export const RequestFacts = z.object({
   outcome: RequestOutcome,
   durationMs: z.number().min(0),
   promptTokens: z.number().int().nullable(),
+  /** O cliente do A2A; `null` no /chat (021). */
+  client: z.string().nullable(),
 });
 export type RequestFacts = z.infer<typeof RequestFacts>;
 
@@ -67,6 +74,12 @@ export interface RequestStore {
   save(record: RequestRecord): Promise<void>;
   /** Eventos na ordem de `seq`. @throws RequestNotFoundError */
   load(id: string): Promise<RequestRecord>;
+  /** Como `load`, só se o pedido veio deste cliente do A2A (021). @throws RequestNotFoundError, também se for de outro */
+  loadFor(client: string, id: string): Promise<RequestRecord>;
+  /** O id do pedido que este cliente fez com esta mensagem, ou `null` (021, research R9). */
+  findByMessage(client: string, messageId: string): Promise<string | null>;
+  /** Se este cliente tem algum pedido nesta conversa (021, research R10). */
+  ownsContext(client: string, conversationId: string): Promise<boolean>;
   /** Os pedidos que começaram a partir de `from` (ISO 8601, UTC), do mais antigo para o mais novo. */
   listSince(from: string): Promise<RequestFacts[]>;
 }

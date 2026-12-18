@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { z } from "zod";
-import { codePositions, traceMetadata } from "./events.ts";
+import { codePositions, traceMetadata, type LogEvent } from "./events.ts";
+import { createLogger } from "./logger.ts";
 
 const MARK = "MARCA-7319";
 
@@ -77,5 +78,35 @@ describe("codePositions", () => {
     const bare = new Error("x");
     delete bare.stack;
     assert.deepEqual(codePositions(bare), []);
+  });
+});
+
+describe("acontecimentos do A2A (021)", () => {
+  const lines = (entries: LogEvent[]) => {
+    const written: Array<Record<string, unknown>> = [];
+    const log = createLogger({ write: (line) => written.push(JSON.parse(line)), now: () => new Date(0) });
+    entries.forEach(log);
+    return written.map(({ ts: _ts, ...rest }) => rest);
+  };
+
+  it("levam só os campos previstos, com o nível de cada um", () => {
+    assert.deepEqual(
+      lines([
+        { event: "a2a.refused", reason: "unauthenticated" },
+        { event: "a2a.refused", reason: "rate_limited", client: "deploy" },
+        { event: "a2a.replayed", client: "deploy" },
+        { event: "a2a.insecure_host", host: "0.0.0.0" },
+        { event: "request.start", client: "deploy" },
+        { event: "request.end", status: 200, outcome: "completed", durationMs: 1, recorded: true, client: "deploy" },
+      ]),
+      [
+        { level: "warn", event: "a2a.refused", reason: "unauthenticated" },
+        { level: "warn", event: "a2a.refused", reason: "rate_limited", client: "deploy" },
+        { level: "info", event: "a2a.replayed", client: "deploy" },
+        { level: "warn", event: "a2a.insecure_host", host: "0.0.0.0" },
+        { level: "info", event: "request.start", client: "deploy" },
+        { level: "info", event: "request.end", status: 200, outcome: "completed", durationMs: 1, recorded: true, client: "deploy" },
+      ],
+    );
   });
 });

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { SEED } from "../store/seed-data.ts";
 import { SqliteOpsStore } from "../store/sqlite-ops-store.ts";
 import { fakeFetch, statusBody } from "./testing/fake-fetch.ts";
-import { createTools } from "./tools.ts";
+import { createTools, WRITE_TOOL_NAMES } from "./tools.ts";
 
 const NOW = () => new Date("2026-11-25T09:00:00.000Z");
 
@@ -330,4 +330,18 @@ describe("as 6 regras de descrição (specs/005-provider-status-tool/contracts/t
       });
     });
   }
+});
+
+describe("WRITE_TOOL_NAMES (021, research R5)", () => {
+  /** As de leitura, uma a uma. Uma ferramenta nova faz este teste falhar até ser classificada. */
+  const READ_TOOL_NAMES = ["list_alerts", "list_services", "list_incidents", "consultar_runbook", "check_provider_status"];
+
+  it("são exatamente abrir e resolver incidente", () => {
+    assert.deepEqual([...WRITE_TOOL_NAMES], ["open_incident", "resolve_incident"]);
+  });
+
+  it("toda ferramenta do agente é de leitura ou de escrita, sem sobra", () => {
+    const names = Object.keys(tools).sort();
+    assert.deepEqual(names, [...READ_TOOL_NAMES, ...WRITE_TOOL_NAMES].sort());
+  });
 });

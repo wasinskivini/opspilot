@@ -248,8 +248,10 @@ const charsOf = (body: SentBody): number =>
 
 async function execute(
   [, make, script]: (typeof SCENARIOS)[number],
-  { message = "liste", history = HISTORY, summary = null, facts = FACTS, budget = ROOMY, callbacks = () => [] }: {
+  { message = "liste", history = HISTORY, summary = null, facts = FACTS, budget = ROOMY, callbacks = () => [], preface }: {
     message?: string;
+    /** O prefácio do canal (021). */
+    preface?: string;
     history?: ConversationMessage[];
     summary?: string | null;
     facts?: RecalledMemory[];
@@ -258,7 +260,7 @@ async function execute(
   } = {},
 ) {
   const { model, bodies } = fakeOpenAi(...script.map((m): ProviderReply => ({ message: m, promptTokens: 1 })));
-  const context = contextOf({ message, messages: history, summary, facts }, budget);
+  const context = contextOf({ message, messages: history, summary, facts, preface }, budget);
   const result = await make({ model, tools }).run(context.text, { callbacks: callbacks(contextParts(context, tools)) });
   assert.equal(result.stoppedBy, "answer", result.error);
   assert.equal(bodies.length, script.length);
@@ -289,6 +291,16 @@ describe("medição contra o corpo enviado (SC-002, SC-004, FR-013)", () => {
       assert.deepEqual(await execute(scenario, { summary }), bodies);
     });
   }
+
+  it("com o prefácio do A2A (021): ele conta na mensagem, e a soma continua sendo o corpo enviado", async () => {
+    const preface = 'Pedido do agente externo "deploy" pelo A2A, com permissão só de leitura.';
+    for (const scenario of SCENARIOS) {
+      let splitter!: Splitter;
+      const bodies = await execute(scenario, { preface, callbacks: (parts) => [(splitter = new Splitter(parts))] });
+      assert.deepEqual(splitter.calls.map((sources) => Object.values(sources).join("").length), bodies.map(charsOf), scenario[0]);
+      for (const sources of splitter.calls) assert.equal(sources.message, `${preface}\n\nliste`, scenario[0]);
+    }
+  });
 
   it("com cortes (012): a divisão continua somando o corpo enviado, e cada fonte só conta o que ficou", async () => {
     const facts: RecalledMemory[] = [

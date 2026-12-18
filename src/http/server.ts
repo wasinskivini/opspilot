@@ -3,7 +3,6 @@
 // Não abre store nem cria ferramentas: recebe `deps`, `conversations`, `requests`, `memories`, `learner`, `summarizer`, `router`,
 // `routes`, `sessions`, `budget`, `origins` e `log` prontos (constituição II).
 import express, { type ErrorRequestHandler, type Express, type Response } from "express";
-import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import { z } from "zod";
 import { runChat, type ChatProgress } from "../agents/conversation.ts";
@@ -23,13 +22,15 @@ import { codePositions, traceMetadata, type Log } from "../obs/events.ts";
 import { withRequestId } from "../obs/request-context.ts";
 import { requestStats, windowStart } from "../stats/request-stats.ts";
 import type { RequestRecord, RequestStore } from "../store/request-store.ts";
+import type { A2aConfig } from "../config/env.ts";
+import { a2aRoutes } from "./a2a/routes.ts";
 import { corsHeaders, refuseOtherOrigins } from "./cors.ts";
+import { newExchange, SETTLE_MS, settled, type Exchange, type Run } from "./exchange.ts";
 import { ClientClosedError, InvalidBodyError, InvalidQueryError, RouteNotFoundError, toHttpError, toIssues } from "./errors.ts";
 import { completedRecord, failedRecord, toRequestResponse, type ReceivedRequest } from "./request-record.ts";
 import { BODY_LIMIT_KB, ChatRequest, ChatResponse, StatsQuery, StatsResponse } from "./schemas.ts";
 
-/** Numa falha, quanto a resposta espera o grafo parar para o registro ter o trace até ali (015, research R2). */
-export const SETTLE_MS = 250;
+export { SETTLE_MS };
 
 const ChatAppOptions = z.object({
   routes: z
@@ -82,23 +83,27 @@ const ChatAppOptions = z.object({
   /** De onde um navegador pode chamar a API (017). Obrigatório, pelo mesmo motivo. */
   origins: z.array(z.string().min(1), { error: "origins deve ser a lista de origens permitidas" }),
   timeoutMs: z.number().int().min(1).default(CHAT_TIMEOUT_MS),
+  /** O A2A (021). Ausente, ou sem clientes: as rotas dele não existem, e o app é o de antes. */
+  a2a: z
+    .object({
+      config: z.custom<A2aConfig>((c) => typeof c === "object" && c !== null && "clients" in c, {
+        error: "a2a.config deve vir de loadA2aEnv",
+      }),
+      /** A versão do ops-pilot, publicada no cartão. */
+      version: z.string().min(1),
+      /** O relógio da admissão; só os testes o trocam. */
+      now: z.custom<() => number>((f) => typeof f === "function").optional(),
+    })
+    .optional(),
 });
 export type ChatAppOptions = z.input<typeof ChatAppOptions>;
 
-/** Um pedido ao /chat, desde antes da leitura do corpo. */
-interface Exchange {
-  id: string;
-  startedAt: string;
-  elapsed(): number;
-  /** Presente desde que a execução começa: daí em diante, todo desfecho é registrado. */
-  execution?: { received: ReceivedRequest; progress: ChatProgress; done: Promise<unknown> };
-}
 /** `undefined` nas rotas que não são o /chat. */
 const exchangeOf = (res: Response): Exchange | undefined => (res.locals as { exchange?: Exchange }).exchange;
 
 /** @throws ZodError se as opções forem inválidas (ex.: timeoutMs 0). */
 export function createApp(options: ChatAppOptions): Express {
-  const { routes, router, sessions, deps, conversations, requests, memories, learner, summarizer, budget, origins, log, timeoutMs } =
+  const { routes, router, sessions, deps, conversations, requests, memories, learner, summarizer, budget, origins, log, timeoutMs, a2a } =
     ChatAppOptions.parse(options);
 
   const app = express();
@@ -120,7 +125,7 @@ export function createApp(options: ChatAppOptions): Express {
       const outcome = refused.status >= 500 ? "failed" : "rejected";
       return log({ event: "request.end", ...refused, outcome, durationMs: exchange.elapsed(), recorded });
     }
-    const { status, outcome, errorCode, durationMs, conversationId, route, stoppedBy, metrics, events } = record;
+    const { status, outcome, errorCode, durationMs, conversationId, route, stoppedBy, metrics, events, client } = record;
     // A mesma lista que foi gravada: o log e o registro contam a mesma história (SC-005).
     events.forEach((event, seq) => log(traceMetadata(event, seq)));
     log({
@@ -136,52 +141,29 @@ export function createApp(options: ChatAppOptions): Express {
       promptTokens: metrics?.promptTokens,
       modelUsed: metrics?.modelUsed,
       recorded,
+      client: client ?? undefined,
     });
   }
 
-  // Antes do `request.start`: a verificação prévia do navegador não é um pedido (017, FR-022).
-  app.use(corsHeaders(origins));
-  // Antes de ler o corpo: o 400 de JSON malformado e o 413 também levam o id (015, research R5). O do cliente é ignorado.
-  app.all("/chat", (_req, res, next) => {
-    const started = performance.now();
-    const exchange: Exchange = { id: randomUUID(), startedAt: new Date().toISOString(), elapsed: () => performance.now() - started };
-    res.locals.exchange = exchange;
-    res.set("X-Request-Id", exchange.id);
-    withRequestId(exchange.id, () => {
-      log({ event: "request.start" });
-      next();
-    });
-  });
-  // Depois do id, para a recusa do /chat aparecer no log, e antes de ler o corpo.
-  app.use(refuseOtherOrigins(origins));
-  app.use(express.json({ limit: `${BODY_LIMIT_KB}kb` }));
-
-  // Sem try/catch: o Express 5 repassa rejeições ao middleware de erro (research.md R8).
-  app.post("/chat", async (req, res) => {
-    // Pedido e estratégia são validados antes de qualquer execução: 400 e 422 não custam nada.
-    const parsed = ChatRequest.safeParse(req.body);
-    if (!parsed.success) throw new InvalidBodyError(toIssues(parsed.error));
-    const { message, strategy: name, reflect, conversationId, userId } = parsed.data;
-    // Pedida, vale esta, sem o roteador (013). Fora das rotas: 422, antes de executar.
-    const override = name === undefined ? undefined : requireRoute(routes, name);
-
-    // As ferramentas de memória são deste pedido: o usuário fica preso nelas (008, research R9).
-    const tools = userId === undefined ? deps.tools : [...deps.tools, ...createMemoryTools(memories, userId)];
-
+  /**
+   * Executa um pedido no grafo, com prazo e desconexão, e o registra antes de devolver a resposta. Comum ao /chat e ao A2A (021).
+   * @throws o que o grafo lançar, ou ClientClosedError; quem chama registra a falha com `recordFailure`
+   */
+  async function execute(res: Response, exchange: Exchange, run: Run): Promise<ChatResponse> {
+    const { message, conversationId, userId, reflect, override, tools, origin, preface } = run;
     // Prazo e desconexão abortam o mesmo sinal: a execução para (FR-011, research.md R5, R7).
     // O `close` do `res` dispara também depois de uma resposta normal; só conta sem `writableEnded`.
     const client = new AbortController();
     res.on("close", () => {
       if (!res.writableEnded) client.abort(new ClientClosedError());
     });
-    const exchange = exchangeOf(res)!;
     const { id, startedAt } = exchange;
-    const received = { id, startedAt, message, userId };
+    const received: ReceivedRequest = { id, startedAt, message, userId, origin };
     const progress: ChatProgress = {};
     const result = await runWithDeadline(
       (signal) => {
         const done = runChat(
-          { message, conversationId, userId },
+          { message, conversationId, userId, preface },
           {
             conversations,
             memories,
@@ -208,6 +190,61 @@ export function createApp(options: ChatAppOptions): Express {
     const body = ChatResponse.parse({ requestId: id, ...result });
     // Antes da resposta: quem a recebe já pode consultar o pedido.
     await conclude(exchange, () => completedRecord(received, exchange.elapsed(), body), { status: 200, code: null });
+    return body;
+  }
+
+  /** Registra um pedido que não teve resposta 200. Recusado antes de executar, só conta no log. */
+  async function recordFailure(exchange: Exchange, error: unknown, refused: { status: number; code: string | null }) {
+    const { execution } = exchange;
+    // No prazo e na desconexão, o grafo ainda está devolvendo o que fez. O que chegar depois deste limite é ignorado.
+    if (execution) await settled(execution.done, SETTLE_MS);
+    const build = () => (execution ? failedRecord(execution.received, exchange.elapsed(), error, execution.progress) : null);
+    await conclude(exchange, build, refused);
+  }
+
+  // Antes do `request.start`: a verificação prévia do navegador não é um pedido (017, FR-022).
+  app.use(corsHeaders(origins));
+  // Antes de ler o corpo: o 400 de JSON malformado e o 413 também levam o id (015, research R5). O do cliente é ignorado.
+  app.all("/chat", (_req, res, next) => {
+    const exchange = newExchange();
+    res.locals.exchange = exchange;
+    res.set("X-Request-Id", exchange.id);
+    withRequestId(exchange.id, () => {
+      log({ event: "request.start" });
+      next();
+    });
+  });
+  // Depois do id, para a recusa do /chat aparecer no log, e antes de ler o corpo.
+  app.use(refuseOtherOrigins(origins));
+  // O A2A lê o próprio corpo, depois da autenticação, e responde os próprios erros em JSON-RPC (021).
+  if (a2a !== undefined && a2a.config.clients.length > 0) {
+    app.use(
+      a2aRoutes({
+        config: a2a.config,
+        version: a2a.version,
+        now: a2a.now,
+        tools: deps.tools,
+        requests,
+        log,
+        execute,
+        recordFailure,
+      }),
+    );
+  }
+  app.use(express.json({ limit: `${BODY_LIMIT_KB}kb` }));
+
+  // Sem try/catch: o Express 5 repassa rejeições ao middleware de erro (research.md R8).
+  app.post("/chat", async (req, res) => {
+    // Pedido e estratégia são validados antes de qualquer execução: 400 e 422 não custam nada.
+    const parsed = ChatRequest.safeParse(req.body);
+    if (!parsed.success) throw new InvalidBodyError(toIssues(parsed.error));
+    const { message, strategy: name, reflect, conversationId, userId } = parsed.data;
+    // Pedida, vale esta, sem o roteador (013). Fora das rotas: 422, antes de executar.
+    const override = name === undefined ? undefined : requireRoute(routes, name);
+
+    // As ferramentas de memória são deste pedido: o usuário fica preso nelas (008, research R9).
+    const tools = userId === undefined ? deps.tools : [...deps.tools, ...createMemoryTools(memories, userId)];
+    const body = await execute(res, exchangeOf(res)!, { message, conversationId, userId, reflect, override, tools });
     // Só depois de a resposta sair inteira: aprender nunca a atrasa, e um erro não ensina nada (009, R1).
     if (userId !== undefined) res.once("finish", () => learner.learn(userId, message));
     res.status(200).json(body);
@@ -236,13 +273,7 @@ export function createApp(options: ChatAppOptions): Express {
     if (status === 500 && !closed) log({ event: "internal.error", failure: failureType(error), at: codePositions(error) });
 
     const exchange = exchangeOf(res);
-    if (exchange !== undefined) {
-      const { execution } = exchange;
-      // No prazo e na desconexão, o grafo ainda está devolvendo o que fez. O que chegar depois deste limite é ignorado.
-      if (execution) await settled(execution.done, SETTLE_MS);
-      const build = () => execution ? failedRecord(execution.received, exchange.elapsed(), error, execution.progress) : null;
-      await conclude(exchange, build, { status, code: body.error.code });
-    }
+    if (exchange !== undefined) await recordFailure(exchange, error, { status, code: body.error.code });
     // Cliente já foi embora, ou a resposta já saiu: não há o que escrever.
     if (closed || res.headersSent || res.destroyed) return;
     res.status(status).json(exchange === undefined ? body : { requestId: exchange.id, ...body });
@@ -251,14 +282,6 @@ export function createApp(options: ChatAppOptions): Express {
   return app;
 }
 
-/** Espera `work` acabar, bem ou mal, por até `ms`. */
-async function settled(work: Promise<unknown>, ms: number): Promise<void> {
-  let timer: NodeJS.Timeout | undefined;
-  const limit = new Promise<void>((resolve) => void (timer = setTimeout(resolve, ms)));
-  const over = () => undefined;
-  await Promise.race([work.then(over, over), limit]);
-  clearTimeout(timer);
-}
 
 /** Sobe o app e resolve quando ele já está escutando. `port: 0` = porta efêmera (testes). */
 export function listen(app: Express, { port, host }: { port: number; host: string }): Promise<Server> {

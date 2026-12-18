@@ -1,5 +1,9 @@
 # Contract: `buildContext`
 
+> **Mudado na 021**: `BuildInput` ganha `preface?`, um texto que vai antes da mensagem atual, na mesma seção e sem corte nem
+> teto. O A2A o usa para dizer ao modelo quem pede e com que permissão ([021/research.md](../../021-a2a-server/research.md),
+> R6). Ele não entra na conversa guardada.
+
 Tipos em [data-model.md](../data-model.md), decisões em [research.md](../research.md).
 
 ## `src/context/context-builder.ts`

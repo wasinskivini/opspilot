@@ -169,6 +169,13 @@ const entries = (h: Pick<Harness, "stderr">): Entry[] => h.stderr.map((line) => 
 const eventsOf = (h: Pick<Harness, "stderr">, event: Entry["event"]): Entry[] => entries(h).filter((e) => e.event === event);
 
 /** Sobe um app com o catálogo falso (mais `extra`) e o prazo dado. `wrap` troca o store visto pelo app. */
+/** Os métodos do A2A (021), repassados pelos stores falsos dos testes do registro. */
+const passthrough = (store: RequestStore) => ({
+  loadFor: (client: string, id: string) => store.loadFor(client, id),
+  findByMessage: (client: string, messageId: string) => store.findByMessage(client, messageId),
+  ownsContext: (client: string, conversationId: string) => store.ownsContext(client, conversationId),
+});
+
 async function start({
   timeoutMs,
   extra = {},
@@ -2196,6 +2203,7 @@ describe("GET /requests/:id: pedido respondido (015, US1)", () => {
         errorCode: null,
         conversationId: body.conversationId,
         userId: "ana",
+        client: null,
         message: QUESTION,
         strategy: "react",
         stoppedBy: "answer",
@@ -2225,6 +2233,7 @@ describe("GET /requests/:id: pedido respondido (015, US1)", () => {
     const sequence: string[] = [];
     const h = await start({
       wrapRequests: (store) => ({
+        ...passthrough(store),
         load: (id) => store.load(id),
         listSince: (from) => store.listSince(from),
         async save(record) {
@@ -2414,7 +2423,7 @@ describe("GET /requests/:id: pedido que falhou (015, US2)", () => {
     const saves: RequestRecord[] = [];
     const h = await start({
       extra: { hangs: hang.behaviour },
-      wrapRequests: (store) => ({ load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: (r) => (saves.push(r), store.save(r)) }),
+      wrapRequests: (store) => ({ ...passthrough(store), load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: (r) => (saves.push(r), store.save(r)) }),
     });
     try {
       const client = new AbortController();
@@ -2445,7 +2454,7 @@ describe("GET /requests/:id: pedido que falhou (015, US2)", () => {
           await sleep(40); // o servidor percebe a saída antes de o grafo terminar
         },
       }),
-      wrapRequests: (store) => ({ load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: (r) => (saves.push(r), store.save(r)) }),
+      wrapRequests: (store) => ({ ...passthrough(store), load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: (r) => (saves.push(r), store.save(r)) }),
     });
     try {
       await assert.rejects(post(h, { message: QUESTION, userId: "ana" }, { signal: client.signal }));
@@ -2668,9 +2677,9 @@ describe("log do servidor (015, US3)", () => {
 
 describe("o registro nunca atrapalha o plantonista (015, US4)", () => {
   const failures: Array<[string, (store: RequestStore) => RequestStore, string]> = [
-    ["store que rejeita", (store) => ({ load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: async () => Promise.reject(new TypeError("disco cheio: senha=hunter2")) }), "TypeError"],
-    ["store que lança na hora", (store) => ({ load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: () => { throw new RangeError("x"); } }), "RangeError"],
-    ["base fechada", (store) => ((store as SqliteRequestStore).close(), { load: async () => Promise.reject(new RequestNotFoundError()), listSince: async () => [], save: (r) => store.save(r) }), "Error"],
+    ["store que rejeita", (store) => ({ ...passthrough(store), load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: async () => Promise.reject(new TypeError("disco cheio: senha=hunter2")) }), "TypeError"],
+    ["store que lança na hora", (store) => ({ ...passthrough(store), load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: () => { throw new RangeError("x"); } }), "RangeError"],
+    ["base fechada", (store) => ((store as SqliteRequestStore).close(), { ...passthrough(store), load: async () => Promise.reject(new RequestNotFoundError()), listSince: async () => [], save: (r) => store.save(r) }), "Error"],
   ];
   for (const [label, wrapRequests, failure] of failures) {
     it(`${label}: 200, 504 e 500 com o status e o corpo de sempre, e a falha no log`, async () => {
@@ -2701,7 +2710,7 @@ describe("o registro nunca atrapalha o plantonista (015, US4)", () => {
   }
 
   it("503 com a gravação falhando: o mesmo 503", async () => {
-    const { h } = await resilient(() => 503, {}, { wrapRequests: (store) => ({ load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: async () => Promise.reject(new Error("x")) }) });
+    const { h } = await resilient(() => 503, {}, { wrapRequests: (store) => ({ ...passthrough(store), load: (id) => store.load(id), listSince: (from) => store.listSince(from), save: async () => Promise.reject(new Error("x")) }) });
     try {
       const reply = await post(h, { message: QUESTION });
       assert.equal(reply.status, 503);
@@ -2713,7 +2722,7 @@ describe("o registro nunca atrapalha o plantonista (015, US4)", () => {
   });
 
   it("falha na consulta: 500 genérico, com internal.error fora de qualquer pedido", async () => {
-    const h = await start({ wrapRequests: (store) => ({ save: (r) => store.save(r), load: async () => Promise.reject(new Error("senha=hunter2")), listSince: async () => Promise.reject(new Error("senha=hunter2")) }) });
+    const h = await start({ wrapRequests: (store) => ({ ...passthrough(store), save: (r) => store.save(r), load: async () => Promise.reject(new Error("senha=hunter2")), listSince: async () => Promise.reject(new Error("senha=hunter2")) }) });
     try {
       const reply = await getRequest(h, REQUEST_ID);
       assert.deepEqual([reply.status, (reply.body as ErrorBody).error.code], [500, "INTERNAL"]);
@@ -2752,6 +2761,9 @@ describe("GET /stats (016)", () => {
       assert.deepEqual([stats.since, stats.total, stats.errors, stats.costUsd, stats.unknown.costUsd], ["24h", 3, 1, 0, 1]);
       assert.deepEqual(stats.byRoute.map((g) => [g.route, g.errors]), [["plan-and-execute", 0], ["react", 0], ["throws", 1]]);
       assert.deepEqual(stats.byModel.map((g) => [g.model, g.total]), [["p/a:free", 2], [null, 1]]);
+      // 021: o canal aparece sempre, e sem A2A não há cliente.
+      assert.deepEqual(stats.byChannel.map((g) => [g.channel, g.total, g.errors]), [["chat", 3, 1], ["a2a", 0, 0]]);
+      assert.deepEqual(stats.byClient, []);
       assert.ok(stats.durationMs.p50! <= stats.durationMs.p95!);
       assert.doesNotMatch(JSON.stringify(body), /pessoa-42|alertas/);
       assert.deepEqual([h.calls.length, h.model.callCount, requestCount(h), h.stderr.length], before);

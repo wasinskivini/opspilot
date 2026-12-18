@@ -4,6 +4,9 @@
 >
 > **Mudado na 017**: um navegador fora das [origens permitidas](../../017-war-room-web/contracts/cors.md) recebe 403 `ORIGIN_NOT_ALLOWED`, em toda rota. Nas permitidas, a
 > resposta ganha os cabeçalhos CORS e `Connection: close`. Sem `Origin`, só entra `Vary: Origin`.
+>
+> **Mudado na 021**: o corpo do `GET /requests/:id` ganha `client`, o nome do cliente A2A que fez a tarefa, ou `null` num pedido do
+> `/chat` ([021/http.md](../../021-a2a-server/contracts/http.md)). As tarefas do A2A também ficam registradas aqui.
 
 Altera [014/http-chat.md](../../014-model-fallback/contracts/http-chat.md). O que não aparece aqui continua valendo.
 

@@ -13,7 +13,7 @@ import { createLearner, type Learner } from "./agents/learning.ts";
 import { gate, GatedModel } from "./agents/testing/gated-model.ts";
 import { structured } from "./agents/testing/scripted-model.ts";
 import { ConversationNotFoundError, RequestNotFoundError } from "./domain/errors.ts";
-import { openStores, parseServerArgs, ServerUsageError, shutdown } from "./index.ts";
+import { a2aSummary, isLoopback, openStores, parseServerArgs, ServerUsageError, shutdown } from "./index.ts";
 import { SqliteMemoryStore } from "./memory/memory-store.ts";
 import { fakeEmbed } from "./memory/testing/fake-embed.ts";
 import { StoreUnavailableError } from "./store/ops-store.ts";
@@ -31,6 +31,21 @@ function usageError(argv: string[]): ServerUsageError {
   }
   assert.fail("deveria ter lançado ServerUsageError");
 }
+
+describe("A2A na subida (021)", () => {
+  const client = (permission: "read" | "write", n: number) => ({ name: `c${n}`, permission, key: "k".repeat(32) + n });
+  it("a linha de subida conta os clientes, sem nomes", () => {
+    assert.equal(a2aSummary({ clients: [], tasksPerHour: 30, url: "http://x/a2a" }), "A2A desabilitado");
+    assert.equal(a2aSummary({ clients: [client("write", 1)], tasksPerHour: 30, url: "http://x/a2a" }), "A2A: 1 cliente (0 leitura, 1 escrita)");
+    const three = [client("read", 1), client("read", 2), client("write", 3)];
+    assert.equal(a2aSummary({ clients: three, tasksPerHour: 30, url: "http://x/a2a" }), "A2A: 3 clientes (2 leitura, 1 escrita)");
+  });
+
+  it("loopback: 127.0.0.1, ::1 e localhost; o resto pede o aviso (FR-019)", () => {
+    for (const host of ["127.0.0.1", "::1", "localhost"]) assert.equal(isLoopback(host), true, host);
+    for (const host of ["0.0.0.0", "192.168.0.10", "::", "opspilot.exemplo.com"]) assert.equal(isLoopback(host), false, host);
+  });
+});
 
 describe("parseServerArgs", () => {
   it("sem flags, usa a base SQLite", () => {
@@ -177,6 +192,8 @@ describe("openStores: pedidos na mesma base (015, US1)", async () => {
     message: "oi",
     route: null,
     stoppedBy: null,
+    client: null,
+    messageId: null,
     metrics: null,
     events: [{ node: "contexto", type: "summarize", summary: "x" }],
   };
@@ -299,7 +316,7 @@ describe("subida com OPENROUTER_MODEL_FALLBACK (014, US5)", () => {
   async function boot(
     env: Record<string, string>,
     { preload = [], use }: { preload?: string[]; use?: (base: string) => Promise<void> } = {},
-  ): Promise<{ outcome: number | null | "no ar"; stderr: string }> {
+  ): Promise<{ outcome: number | null | "no ar"; stderr: string; stdout: string }> {
     const port = await freePort();
     const child = spawn(process.execPath, ["--import", "tsx", ...preload, "src/index.ts", "--store", "memory"], {
       env: { PATH: process.env.PATH, OPENROUTER_API_KEY: "chave-falsa", HOST: "127.0.0.1", PORT: String(port), ...env },
@@ -318,7 +335,7 @@ describe("subida com OPENROUTER_MODEL_FALLBACK (014, US5)", () => {
     try {
       const outcome = await Promise.race([listening, closed]);
       if (outcome === "no ar") await use?.(`http://127.0.0.1:${port}`);
-      return { outcome, stderr };
+      return { outcome, stderr, stdout };
     } finally {
       child.kill("SIGTERM");
       await closed;
@@ -352,6 +369,50 @@ describe("subida com OPENROUTER_MODEL_FALLBACK (014, US5)", () => {
       },
     );
     assert.equal(outcome, "no ar", stderr);
+  });
+
+  it("A2A (021): desabilitado por padrão; com clientes, o cartão no ar e a linha de subida sem nomes nem chaves", async () => {
+    const key = "chave-de-teste-0123456789abcdef0123456789";
+    const off = await boot({}, { use: async (base) => assert.equal((await fetch(`${base}/.well-known/agent-card.json`)).status, 404) });
+    assert.equal(off.outcome, "no ar", off.stderr);
+    assert.match(off.stdout, /A2A desabilitado/);
+
+    const on = await boot(
+      { OPSPILOT_A2A_CLIENTS: `deploy:read:${key},orquestrador:write:${key.replace("c", "k")}` },
+      {
+        use: async (base) => {
+          const card = (await (await fetch(`${base}/.well-known/agent-card.json`)).json()) as { version: string; supportedInterfaces: Array<{ url: string }> };
+          assert.equal(card.version, "1.0.0");
+          assert.equal(card.supportedInterfaces[0]!.url, `${base}/a2a`);
+          const refused = await fetch(`${base}/a2a`, { method: "POST" });
+          assert.equal(refused.status, 401);
+        },
+      },
+    );
+    assert.equal(on.outcome, "no ar", on.stderr);
+    assert.match(on.stdout, /A2A: 2 clientes \(1 leitura, 1 escrita\)/);
+    assert.doesNotMatch(on.stdout + on.stderr, /deploy|orquestrador|chave-de-teste/);
+    // No loopback, sem aviso.
+    assert.doesNotMatch(on.stderr, /a2a\.insecure_host/);
+  });
+
+  it("A2A (021): fora do loopback, a subida avisa que as chaves trafegam sem cifra", async () => {
+    const key = "chave-de-teste-0123456789abcdef0123456789";
+    const { outcome, stderr } = await boot({ HOST: "0.0.0.0", OPSPILOT_A2A_CLIENTS: `deploy:read:${key}` });
+    assert.equal(outcome, "no ar", stderr);
+    const warning = stderr.split("\n").find((line) => line.includes("a2a.insecure_host"));
+    assert.ok(warning, stderr);
+    assert.deepEqual(JSON.parse(warning).host, "0.0.0.0");
+    assert.doesNotMatch(stderr, /chave-de-teste/);
+    const quiet = await boot({ HOST: "0.0.0.0" });
+    assert.doesNotMatch(quiet.stderr, /a2a\.insecure_host/);
+  });
+
+  it("A2A (021): configuração inválida sai com código 2, sem a chave", async () => {
+    const { outcome, stderr } = await boot({ OPSPILOT_A2A_CLIENTS: "deploy:admin:chave-de-teste-0123456789abcdef0123456789" });
+    assert.equal(outcome, 2);
+    assert.match(stderr, /OPSPILOT_A2A_CLIENTS: o item 1 /);
+    assert.doesNotMatch(stderr, /chave-de-teste/);
   });
 
   it("vazia ou válida: sobe", async () => {

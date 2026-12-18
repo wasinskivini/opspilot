@@ -28,8 +28,11 @@ interface TraceLine {
   chars?: number;
 }
 
+export type A2aRefusal = "unauthenticated" | "version" | "busy" | "rate_limited" | "unsupported" | "invalid";
+
 export type LogEvent =
-  | { event: "request.start" }
+  /** `client`: o nome do cliente do A2A (021), só nas tarefas dele. */
+  | { event: "request.start"; client?: string | undefined }
   | TraceLine
   | {
       event: "request.end";
@@ -46,7 +49,14 @@ export type LogEvent =
       modelUsed?: string | undefined;
       /** Se GET /requests/:id encontra o pedido. */
       recorded: boolean;
+      client?: string | undefined;
     }
+  /** Um pedido ao A2A recusado antes de executar (021). `client` só depois da autenticação. */
+  | { event: "a2a.refused"; reason: A2aRefusal; client?: string | undefined }
+  /** A mesma mensagem de novo: a tarefa registrada foi devolvida sem executar (021, research R9). */
+  | { event: "a2a.replayed"; client: string }
+  /** Na subida: com o A2A habilitado fora do loopback, as chaves trafegam sem cifra (021, FR-019). */
+  | { event: "a2a.insecure_host"; host: string }
   | { event: "request.save_failed"; failure: string }
   | { event: "router.failed"; failure: string }
   | { event: "summary.failed"; stage: "chamada" | "gravação"; failure: string }

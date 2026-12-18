@@ -61,6 +61,12 @@ export interface ToolDeps {
   providerTimeoutMs?: number;
 }
 
+/**
+ * As ferramentas que mudam o store. Um cliente A2A só de leitura não as recebe em nenhuma rota (021, research R5): a garantia
+ * vem do conjunto oferecido ao modelo, e não do prompt. Ferramenta nova de escrita entra aqui; o teste lista as de leitura.
+ */
+export const WRITE_TOOL_NAMES: readonly string[] = Object.freeze(["open_incident", "resolve_incident"]);
+
 export function createTools(store: OpsStore, deps: ToolDeps = {}): StructuredToolInterface[] {
   const listAlerts = tool(async (input) => opText(await listAlertsOp(store, input)), {
     name: "list_alerts",

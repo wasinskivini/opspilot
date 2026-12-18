@@ -20,6 +20,8 @@ const WARNINGS: ReadonlySet<LogEvent["event"]> = new Set([
   "learning.discarded",
   "learning.failed",
   "model.fallback",
+  "a2a.refused",
+  "a2a.insecure_host",
 ]);
 const ERRORS: ReadonlySet<LogEvent["event"]> = new Set([
   "request.save_failed",
@@ -81,6 +83,8 @@ function describe(entry: LogEvent): string {
       return `modelo: ${entry.from} falhou (${entry.failure}) em ${entry.stage}; usando a reserva ${entry.to}`;
     case "model.unavailable":
       return `modelo: nenhum modelo respondeu (${entry.failure}) em ${entry.stage}`;
+    case "a2a.insecure_host":
+      return `A2A: o servidor escuta em ${entry.host}, fora do loopback; as chaves trafegam sem cifra (use um proxy com TLS)`;
     default:
       return entry.event; // só o servidor os emite, e em JSON
   }

@@ -345,3 +345,27 @@ describe("buildContext: propriedades (FR-011, SC-001, SC-004)", () => {
     assert.ok(Math.min(...times) < 10, `levou ${times.map((t) => t.toFixed(1)).join(", ")} ms`);
   });
 });
+
+describe("buildContext: prefácio do canal (021, research R6)", () => {
+  const PREFACE = 'Pedido do agente externo "deploy" pelo A2A.';
+
+  it("entra no começo da seção da mensagem, e a invariante continua", () => {
+    const built = buildContext(
+      { summary: "resumo", messages: conversation(10, 10), facts: [fact(1, 0.9)], message: MESSAGE, preface: PREFACE },
+      HUGE,
+    );
+    assert.equal(built.message, `${PREFACE}\n\n${MESSAGE}`);
+    assert.equal(built.memories + built.history + built.message, built.text);
+    assert.ok(built.text.endsWith(`${PREFACE}\n\n${MESSAGE}`));
+  });
+
+  it("nunca é cortado, nem com todos os tetos em zero", () => {
+    const built = buildContext({ summary: "resumo", messages: conversation(10), facts: [fact(1, 0.9)], message: MESSAGE, preface: PREFACE }, NONE);
+    assert.equal(built.text, `${PREFACE}\n\n${MESSAGE}`);
+  });
+
+  it("sem prefácio, nada muda", () => {
+    const input = { summary: null, messages: conversation(10), facts: [], message: MESSAGE };
+    assert.deepEqual(buildContext({ ...input, preface: undefined }, HUGE), buildContext(input, HUGE));
+  });
+});

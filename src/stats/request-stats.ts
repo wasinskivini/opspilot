@@ -1,4 +1,4 @@
-// Estatísticas dos pedidos do /chat (016, specs/016-request-stats/contracts/http.md). Service, tudo puro: a janela, os grupos, os
+// Estatísticas dos pedidos do /chat e do A2A (016 e 021, specs/016-request-stats/contracts/http.md). Service, tudo puro: a janela, os grupos, os
 // percentis e o custo. Quem lê a base é o store, e quem sabe de HTTP é o servidor.
 import type { RequestFacts } from "../store/request-store.ts";
 
@@ -70,10 +70,18 @@ function groupBy(requests: readonly RequestFacts[], key: (r: RequestFacts) => st
     .sort((a, b) => b.summary.total - a.summary.total || (a.name ?? "").localeCompare(b.name ?? ""));
 }
 
+/** Os canais por onde um pedido chega (021): o `/chat` ou um cliente do A2A. */
+export const CHANNELS = ["chat", "a2a"] as const;
+const channelOf = (r: RequestFacts): (typeof CHANNELS)[number] => (r.client === null ? "chat" : "a2a");
+
 export function requestStats(requests: readonly RequestFacts[]) {
+  const fromClients = requests.filter((r) => r.client !== null);
   return {
     ...summarize(requests),
     byRoute: groupBy(requests, (r) => r.route).map(({ name, summary }) => ({ route: name, ...summary })),
     byModel: groupBy(requests, (r) => r.model).map(({ name, summary }) => ({ model: name, ...summary })),
+    // Os dois canais sempre, nesta ordem, mesmo vazios: quem lê compara sem procurar.
+    byChannel: CHANNELS.map((channel) => ({ channel, ...summarize(requests.filter((r) => channelOf(r) === channel)) })),
+    byClient: groupBy(fromClients, (r) => r.client).map(({ name, summary }) => ({ client: name!, ...summary })),
   };
 }

@@ -23,6 +23,8 @@ export interface ChatInput {
   conversationId?: string | undefined;
   /** Quem está falando. Ausente: a memória não é consultada. */
   userId?: string | undefined;
+  /** O prefácio do canal (021): vai ao builder, e não à conversa gravada. */
+  preface?: string | undefined;
 }
 
 export interface GraphContext {
@@ -99,7 +101,7 @@ export function createProductionGraph(ctx: GraphContext, session: ModelSession) 
 
   async function contexto({ request }: State): Promise<Partial<State>> {
     session.stage = NODES.context;
-    const { message, conversationId, userId } = request;
+    const { message, conversationId, userId, preface } = request;
     const loaded = conversationId === undefined ? null : await conversations.load(conversationId);
     if (conversationId !== undefined) onProgress?.({ conversationId });
     // Depois da conversa: um id desconhecido não custa nem o cálculo nem o resumo. Em paralelo, porque um não usa o
@@ -114,7 +116,7 @@ export function createProductionGraph(ctx: GraphContext, session: ModelSession) 
     signal?.throwIfAborted(); // o recall não recebe o sinal: o prazo pode ter acabado durante ele
 
     // O texto é montado aqui, por fora do roteador, da estratégia e da reflexão: todos recebem o mesmo.
-    const context = buildContext({ summary, messages, facts, message }, budget);
+    const context = buildContext({ summary, messages, facts, message, preface }, budget);
     return { built: { context, event, meter: new ContextMeter(contextParts(context, deps.tools)) } };
   }
 

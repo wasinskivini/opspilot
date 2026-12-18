@@ -66,6 +66,7 @@ describe("completedRecord", () => {
         errorCode: null,
         conversationId: "c1",
         userId: "ana",
+        client: null,
         message: "quais alertas?",
         strategy: "react",
         stoppedBy: response.stoppedBy,
@@ -78,6 +79,24 @@ describe("completedRecord", () => {
   it("sem userId: null", () => {
     const { userId: _, ...anonymous } = REQUEST;
     assert.equal(valid(completedRecord(anonymous, 1, ChatResponse.parse({ requestId: ID, ...RESULT }))).userId, null);
+  });
+
+  it("pedido do /chat: client e messageId null (021)", () => {
+    const record = valid(completedRecord(REQUEST, 1, ChatResponse.parse({ requestId: ID, ...RESULT })));
+    assert.equal(record.client, null);
+    assert.equal(record.messageId, null);
+  });
+
+  it("tarefa do A2A: a origem vai para o registro, e o messageId não sai no GET (021)", () => {
+    const origin = { client: "deploy", messageId: "m-1" };
+    const response = ChatResponse.parse({ requestId: ID, ...RESULT });
+    const record = valid(completedRecord({ ...REQUEST, origin }, 1, response));
+    assert.equal(record.client, "deploy");
+    assert.equal(record.messageId, "m-1");
+    assert.equal("messageId" in toRequestResponse(record), false);
+    assert.equal(toRequestResponse(record).client, "deploy");
+    const failed = valid(failedRecord({ ...REQUEST, origin }, 1, new ExecutionTimeoutError(50), {}));
+    assert.equal(failed.client, "deploy");
   });
 });
 

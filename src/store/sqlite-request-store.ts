@@ -34,6 +34,15 @@ CREATE TABLE IF NOT EXISTS requests (
 CREATE INDEX IF NOT EXISTS requests_by_conversation ON requests (conversation_id);
 CREATE INDEX IF NOT EXISTS requests_by_start ON requests (started_at);
 
+-- De quem veio o pedido do A2A (021). Tabela à parte: uma coluna nova em requests faria a base existente ser recusada
+-- (research R12). O índice único é a segunda barreira da idempotência por mensagem.
+CREATE TABLE IF NOT EXISTS request_origins (
+  request_id TEXT PRIMARY KEY REFERENCES requests (id) ON DELETE CASCADE,
+  client     TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  UNIQUE (client, message_id)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS trace_events (
   request_id TEXT NOT NULL REFERENCES requests (id) ON DELETE CASCADE,
   seq        INTEGER NOT NULL CHECK (seq >= 0),
@@ -66,6 +75,7 @@ const EXPECTED_COLUMNS = {
     "context_cuts",
   ],
   trace_events: ["request_id", "seq", "node", "type", "payload"],
+  request_origins: ["request_id", "client", "message_id"],
 };
 
 export class SqliteRequestStore implements RequestStore {
@@ -76,6 +86,10 @@ export class SqliteRequestStore implements RequestStore {
   readonly #request: StatementSync;
   readonly #events: StatementSync;
   readonly #since: StatementSync;
+  readonly #insertOrigin: StatementSync;
+  readonly #origin: StatementSync;
+  readonly #byMessage: StatementSync;
+  readonly #owns: StatementSync;
 
   /**
    * Abre (ou cria) a base e as tabelas dos pedidos, sem alterar as demais.
@@ -91,14 +105,25 @@ export class SqliteRequestStore implements RequestStore {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `),
       insertEvent: db.prepare("INSERT INTO trace_events (request_id, seq, node, type, payload) VALUES (?, ?, ?, ?, ?)"),
-      request: db.prepare("SELECT * FROM requests WHERE id = ?"),
+      request: db.prepare(`
+        SELECT requests.*, request_origins.client, request_origins.message_id
+        FROM requests LEFT JOIN request_origins ON request_origins.request_id = requests.id WHERE requests.id = ?
+      `),
+      insertOrigin: db.prepare("INSERT INTO request_origins (request_id, client, message_id) VALUES (?, ?, ?)"),
+      origin: db.prepare("SELECT 1 FROM request_origins WHERE request_id = ? AND client = ?"),
+      byMessage: db.prepare("SELECT request_id FROM request_origins WHERE client = ? AND message_id = ?"),
+      owns: db.prepare(`
+        SELECT 1 FROM request_origins JOIN requests ON requests.id = request_origins.request_id
+        WHERE request_origins.client = ? AND requests.conversation_id = ? LIMIT 1
+      `),
       events: db.prepare("SELECT payload FROM trace_events WHERE request_id = ? ORDER BY seq"),
       // As datas são todas `toISOString`, então a ordem do texto é a do tempo.
       since: db.prepare(`
-        SELECT route, model_used, outcome, duration_ms, prompt_tokens,
+        SELECT route, model_used, outcome, duration_ms, prompt_tokens, request_origins.client AS client,
           (SELECT json_extract(payload, '$.from') FROM trace_events WHERE request_id = requests.id AND type = 'fallback' LIMIT 1)
             AS switched_from
-        FROM requests WHERE started_at >= ? ORDER BY started_at
+        FROM requests LEFT JOIN request_origins ON request_origins.request_id = requests.id
+        WHERE started_at >= ? ORDER BY started_at
       `),
     }));
     this._db = opened.db;
@@ -107,6 +132,10 @@ export class SqliteRequestStore implements RequestStore {
     this.#request = opened.request;
     this.#events = opened.events;
     this.#since = opened.since;
+    this.#insertOrigin = opened.insertOrigin;
+    this.#origin = opened.origin;
+    this.#byMessage = opened.byMessage;
+    this.#owns = opened.owns;
   }
 
   async save(record: RequestRecord): Promise<void> {
@@ -134,6 +163,7 @@ export class SqliteRequestStore implements RequestStore {
         m === null ? null : JSON.stringify(m.contextCuts),
       );
       r.events.forEach((event, seq) => this.#insertEvent.run(r.id, seq, event.node, event.type, JSON.stringify(event)));
+      if (r.client !== null && r.messageId !== null) this.#insertOrigin.run(r.id, r.client, r.messageId);
     });
   }
 
@@ -152,6 +182,8 @@ export class SqliteRequestStore implements RequestStore {
       message: row.message,
       route: row.route,
       stoppedBy: row.stopped_by,
+      client: row.client,
+      messageId: row.message_id,
       metrics:
         row.llm_calls === null
           ? null
@@ -177,8 +209,23 @@ export class SqliteRequestStore implements RequestStore {
         outcome: row.outcome,
         durationMs: row.duration_ms,
         promptTokens: row.prompt_tokens,
+        client: row.client,
       }),
     );
+  }
+
+  async loadFor(client: string, id: string): Promise<RequestRecord> {
+    if (this.#origin.get(id, client) === undefined) throw new RequestNotFoundError();
+    return this.load(id);
+  }
+
+  async findByMessage(client: string, messageId: string): Promise<string | null> {
+    const row = this.#byMessage.get(client, messageId);
+    return row === undefined ? null : String(row.request_id);
+  }
+
+  async ownsContext(client: string, conversationId: string): Promise<boolean> {
+    return this.#owns.get(client, conversationId) !== undefined;
   }
 
   close(): void {

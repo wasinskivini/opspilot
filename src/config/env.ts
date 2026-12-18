@@ -194,3 +194,101 @@ const CorsEnv = z.object({
 export function loadCorsEnv(env: Env): string[] {
   return parseEnv(CorsEnv, env).OPSPILOT_CORS_ORIGINS;
 }
+
+// ---------------------------------------------------------------------------------------------
+// A2A (feature 021, specs/021-a2a-server/contracts/configuration.md)
+// ---------------------------------------------------------------------------------------------
+
+export const DEFAULT_A2A_TASKS_PER_HOUR = 30;
+
+export const A2aPermission = z.enum(["read", "write"]);
+export type A2aPermission = z.infer<typeof A2aPermission>;
+
+/** Um agente de fora autorizado (data-model.md `A2aClient`). A chave nunca sai deste objeto. */
+export const A2aClient = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9-]{1,31}$/),
+  permission: A2aPermission,
+  key: z.string().regex(/^[A-Za-z0-9_-]{32,256}$/),
+});
+export type A2aClient = z.infer<typeof A2aClient>;
+
+export interface A2aConfig {
+  /** Vazia: A2A desabilitado (FR-001). */
+  clients: A2aClient[];
+  tasksPerHour: number;
+  /** Publicado no cartão. */
+  url: string;
+}
+
+const CLIENT_FORMAT =
+  "deve ser nome:permissão:chave, com permissão read ou write e chave de 32 a 256 caracteres (letras, números, _ e -)";
+
+/** A primeira repetição de `key` entre os clientes, como as posições (base 1) dos dois itens. */
+function firstRepeat(clients: readonly A2aClient[], key: (c: A2aClient) => string): [number, number] | null {
+  for (let j = 1; j < clients.length; j++) {
+    const i = clients.findIndex((c) => key(c) === key(clients[j]!));
+    if (i < j) return [i + 1, j + 1];
+  }
+  return null;
+}
+
+const A2aEnv = z.object({
+  OPSPILOT_A2A_CLIENTS: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .optional()
+      .transform((list, ctx) => {
+        if (list === undefined) return [];
+        const items = list.split(",").map((item) => item.trim());
+        const clients: A2aClient[] = [];
+        for (const [at, item] of items.entries()) {
+          const [name, permission, key, ...rest] = item.split(":");
+          const parsed = A2aClient.safeParse({ name, permission, key });
+          // A mensagem leva só a posição: o item contém a chave.
+          if (rest.length > 0 || !parsed.success) {
+            ctx.addIssue({ code: "custom", message: `o item ${at + 1} ${CLIENT_FORMAT}` });
+            return z.NEVER;
+          }
+          clients.push(parsed.data);
+        }
+        const sameKey = firstRepeat(clients, (c) => c.key);
+        if (sameKey) ctx.addIssue({ code: "custom", message: `os itens ${sameKey[0]} e ${sameKey[1]} têm a mesma chave` });
+        const sameName = firstRepeat(clients, (c) => c.name);
+        if (sameName) ctx.addIssue({ code: "custom", message: `os itens ${sameName[0]} e ${sameName[1]} têm o mesmo nome` });
+        return clients;
+      }),
+  ),
+  OPSPILOT_A2A_TASKS_PER_HOUR: z.preprocess(
+    blankToUndefined,
+    z.coerce
+      .number({ error: "deve ser um inteiro de 1 a 1000" })
+      .int({ error: "deve ser um inteiro de 1 a 1000" })
+      .min(1, { error: "deve ser um inteiro de 1 a 1000" })
+      .max(1000, { error: "deve ser um inteiro de 1 a 1000" })
+      .default(DEFAULT_A2A_TASKS_PER_HOUR),
+  ),
+  OPSPILOT_A2A_URL: z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .refine((url) => /^https?:\/\//.test(url) && URL.canParse(url), {
+        error: "deve ser uma URL absoluta com http ou https, ex.: https://opspilot.exemplo.com/a2a",
+      })
+      .optional(),
+  ),
+});
+
+/**
+ * Clientes do A2A (feature 021). Sem `OPSPILOT_A2A_CLIENTS`, `clients` vem vazia e o A2A fica desabilitado; as outras
+ * variáveis são validadas mesmo assim. O endereço padrão é o do próprio servidor.
+ */
+export function loadA2aEnv(env: Env, server: ServerConfig): A2aConfig {
+  const parsed = parseEnv(A2aEnv, env);
+  return {
+    clients: parsed.OPSPILOT_A2A_CLIENTS,
+    tasksPerHour: parsed.OPSPILOT_A2A_TASKS_PER_HOUR,
+    url: parsed.OPSPILOT_A2A_URL ?? `http://${server.host.includes(":") ? `[${server.host}]` : server.host}:${server.port}/a2a`,
+  };
+}

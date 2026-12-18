@@ -12,14 +12,18 @@ export interface ReceivedRequest {
   startedAt: string;
   message: string;
   userId?: string | undefined;
+  /** Só nas tarefas do A2A (021): quem pediu e com que mensagem. */
+  origin?: { client: string; messageId: string } | undefined;
 }
 
-const base = ({ id, startedAt, message, userId }: ReceivedRequest, durationMs: number) => ({
+const base = ({ id, startedAt, message, userId, origin }: ReceivedRequest, durationMs: number) => ({
   id,
   startedAt,
   durationMs,
   message,
   userId: userId ?? null,
+  client: origin?.client ?? null,
+  messageId: origin?.messageId ?? null,
 });
 
 export function completedRecord(request: ReceivedRequest, durationMs: number, response: ChatResponse): RequestRecord {
@@ -78,6 +82,7 @@ export function failedRecord(
 }
 
 /** @throws ZodError se o registro não couber no contrato do GET */
-export function toRequestResponse({ id, route, events, ...rest }: RequestRecord): RequestResponse {
+export function toRequestResponse({ id, route, events, messageId: _messageId, ...rest }: RequestRecord): RequestResponse {
+  // O messageId é do cliente e não ajuda a ler o pedido (021, contracts/http.md).
   return RequestResponse.parse({ requestId: id, strategy: route, trace: events, ...rest });
 }
