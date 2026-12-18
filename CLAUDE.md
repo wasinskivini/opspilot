@@ -52,7 +52,7 @@ Copiloto de plantão que gerencia alertas e incidentes de produção. O agente �
 - Servidor MCP num cliente: registre com `npm --prefix <raiz-do-projeto> run --silent mcp` (Claude Code: `claude mcp add opspilot -- npm --prefix "<raiz>" run --silent mcp`). O `--prefix` roda o script na raiz do projeto, onde `.env` e `./data/opspilot.db` são resolvidos, seja qual for a pasta em que o cliente inicia o processo; o `--silent` impede o npm de escrever no stdout.
 - `node:sqlite` emite um `ExperimentalWarning` no stderr no Node 22: é esperado.
 - Imports relativos usam a extensão `.ts` (`rewriteRelativeImportExtensions` no tsconfig).
-- Publicação da tela: `.github/workflows/pages.yml` publica `web/dist` no GitHub Pages a cada push na `main` e à mão (Run workflow), depois de tipos, testes, geração e `check-pages` da tela. O repositório no GitHub precisa se chamar `opspilot` (a tela é gerada para `/opspilot/`), e o Pages precisa da fonte "GitHub Actions". A API não é publicada. Contrato: `specs/018-web-pages-deploy/contracts/workflow.md`.
+- Publicação da tela: `.github/workflows/deploy.yml` publica `web/dist` no GitHub Pages a cada push na `main` e à mão (Run workflow), depois de tipos, testes, geração e `check-pages` da tela. O repositório no GitHub precisa se chamar `opspilot` (a tela é gerada para `/opspilot/`), e o Pages precisa da fonte "GitHub Actions". A API não é publicada. Contrato: `specs/018-web-pages-deploy/contracts/workflow.md`.
 
 ## Convenções
 
@@ -74,7 +74,7 @@ Copiloto de plantão que gerencia alertas e incidentes de produção. O agente �
   - Cor, espaço e texto só em `web/src/styles/tokens.css`, cada cor com `light-dark(claro, escuro)`. CSS só é importado em `main.tsx`. Os testes rodam a partir de `web/` (`npm test -w web`).
   - A resposta do copiloto é Markdown não confiável, interpretado só em `web/src/components/Answer.tsx` (contrato em `specs/019-formatted-answer/contracts/answer.md`): sem `dangerouslySetInnerHTML` nem plugin que interprete HTML (o HTML do modelo aparece como texto), links só pelo `safeHref` (`http`/`https`, em outra aba, com `noopener noreferrer`), imagens como o texto alternativo e todo título como `h2`. A mensagem do usuário e o trace continuam texto. Os testes de segurança estão em `Answer.test.tsx` e `App.test.tsx`.
   - O cartão segue `specs/017-war-room-web/contracts/approval.md` (202 e `POST /approvals/:approvalId`), que **o servidor ainda não cumpre**: até a feature de aprovação, o `/chat` nunca dá 202 e o agente executa as ações sem pedir aprovação. Nela, os códigos de `PLANNED_CODES` passam para `SERVER_CODES`, e o teste de contrato cobra isso.
-- Workflow de publicação (`.github/workflows/pages.yml`): permissões mínimas, por job.
+- Workflow de publicação (`.github/workflows/deploy.yml`): permissões mínimas, por job.
   - `permissions: {}` no topo; `contents: read` só no `build`; `pages: write` e `id-token: write` só no `deploy`, que roda só na `main`. Nenhum passo que instala, verifica ou gera pode publicar.
   - Ações fixadas pelo SHA do commit, com a versão em comentário; ao atualizar, conferir o SHA com `git ls-remote`.
   - `npm ci --ignore-scripts`, como o npm local. Nenhum segredo nem `.env` no workflow, e valores do `github.*` entram nos comandos por `env`, nunca interpolados no `run`.

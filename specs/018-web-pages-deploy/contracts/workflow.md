@@ -1,6 +1,6 @@
 # Contrato: workflow de publicação
 
-Arquivo: `.github/workflows/pages.yml`. Decisões em [research.md](../research.md) R1 a R7.
+Arquivo: `.github/workflows/deploy.yml`. Decisões em [research.md](../research.md) R1 a R7.
 
 ## Gatilhos
 

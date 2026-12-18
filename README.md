@@ -50,7 +50,7 @@ com a URL usada. A API falsa só aceita a tela local.
 
 ## Publicação
 
-A tela é publicada no GitHub Pages pelo workflow [`.github/workflows/pages.yml`](./.github/workflows/pages.yml).
+A tela é publicada no GitHub Pages pelo workflow [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml).
 
 **Ativar, uma vez:** em Settings → Pages, escolha Source: **GitHub Actions**. O Pages exige repositório público ou um plano que
 permita Pages em repositório privado.
