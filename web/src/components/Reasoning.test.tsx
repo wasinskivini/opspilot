@@ -15,11 +15,11 @@ const show = (...events: unknown[]) => {
 const one = (event: Record<string, unknown>) => show({ node: "react", ...event }).text;
 
 describe("os eventos do trace", () => {
-  it("os 9 tipos, na ordem, cada um com o seu rótulo e a etapa", async () => {
+  it("os 10 tipos, na ordem, cada um com o seu rótulo e a etapa", async () => {
     const { entries } = show(...FULL_TRACE);
     assert.deepEqual(
       entries.map((e) => e.querySelector("strong")!.textContent),
-      ["Resumo do histórico", "Troca de modelo", "Rota", "Plano", "Pensamento", "Ação", "Resultado", "Resultado", "Crítica", "Resposta"],
+      ["Resumo do histórico", "Troca de modelo", "Rota", "Plano", "Pensamento", "Ação", "Resultado", "Resultado", "Crítica", "Passagem", "Passagem", "Resposta"],
     );
     entries.forEach((e, i) => assert.ok(e.textContent!.includes(`etapa: ${FULL_TRACE[i]!.node}`)));
     await assertAccessible();
@@ -37,6 +37,33 @@ describe("os eventos do trace", () => {
       assert.match(one({ ...route, source }), new RegExp(`react.*consulta simples.*${who}`));
     }
     assert.match(one({ ...route, source: "fallback", failure: "HTTP 503" }), /padrão.*falhou.*HTTP 503/);
+  });
+
+  it("passagem (020): turno, destino pelo nome e a instrução em texto", async () => {
+    const { entries } = show({ node: "team", type: "handoff", turn: 2, to: "planejador", brief: "planeje **já** <b>agora</b>" });
+    const entry = entries[0]!;
+    assert.equal(entry.querySelector("strong")!.textContent, "Passagem");
+    assert.match(entry.textContent!, /Passagem.*2.*Para.*planejador.*Instrução.*planeje \*\*já\*\* <b>agora<\/b>/);
+    assert.equal(entry.querySelector("b"), null); // nem Markdown nem HTML
+    assert.equal(entry.dataset.failed, "false");
+    await assertAccessible();
+  });
+
+  it("passagem para fim aparece como encerramento", () => {
+    assert.match(one({ type: "handoff", turn: 4, to: "fim", brief: "relate o incidente" }), /Para.*encerramento.*relate o incidente/);
+  });
+
+  it("passagem com falha do supervisor: o tipo no lugar da instrução, destacada como falha", () => {
+    const { entries } = show({ node: "team", type: "handoff", turn: 3, to: "fim", brief: "", failure: "OutputParserException" });
+    assert.match(entries[0]!.textContent!, /o supervisor falhou \(OutputParserException\)/);
+    assert.doesNotMatch(entries[0]!.textContent!, /Instrução/);
+    assert.equal(entries[0]!.dataset.failed, "true");
+  });
+
+  it("destino desconhecido aparece como veio; handoff sem turno cai no evento desconhecido", () => {
+    assert.match(one({ type: "handoff", turn: 1, to: "revisor", brief: "x" }), /Para.*revisor/);
+    const { entries } = show({ node: "team", type: "handoff", to: "fim", brief: "x" });
+    assert.match(entries[0]!.querySelector("strong")!.textContent!, /^handoff$/);
   });
 
   it("troca de modelo: de, para, falha e tentativas", () => {
@@ -69,9 +96,9 @@ describe("os eventos do trace", () => {
   });
 
   it("tipo inventado: o nome dele e os dados, sem derrubar os demais (SC-003)", async () => {
-    const { entries } = show(...FULL_TRACE, { node: "banco", type: "handoff", para: "especialista" }, "solto");
+    const { entries } = show(...FULL_TRACE, { node: "banco", type: "votação", para: "especialista" }, "solto");
     assert.equal(entries.length, FULL_TRACE.length + 2);
-    assert.match(entries.at(-2)!.textContent!, /handoff.*etapa: banco.*especialista/);
+    assert.match(entries.at(-2)!.textContent!, /votação.*etapa: banco.*especialista/);
     assert.match(entries.at(-1)!.textContent!, /evento sem tipo.*solto/);
     await assertAccessible();
   });

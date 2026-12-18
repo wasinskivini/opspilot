@@ -20,6 +20,8 @@ describe("traceMetadata", () => {
     ["critique da reflexão", { node: "react", type: "critique", text: "", verdict: "aprovada", remainingSteps: [] }, { verdict: "aprovada", decision: undefined, remainingSteps: 0, chars: 0 }],
     ["thought", { node: "react", type: "thought", text: MARK }, { chars: MARK.length }],
     ["answer", { node: "resposta", type: "answer", text: MARK }, { chars: MARK.length }],
+    ["handoff", { node: "team", type: "handoff", turn: 2, to: "executor", brief: MARK }, { turn: 2, to: "executor", failure: undefined, chars: MARK.length }],
+    ["handoff com falha", { node: "team", type: "handoff", turn: 3, to: "fim", brief: "", failure: "parse" }, { turn: 3, to: "fim", failure: "parse", chars: 0 }],
   ];
   for (const [label, event, fields] of cases) {
     it(`${label}: só metadados`, () => {

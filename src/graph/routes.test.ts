@@ -24,8 +24,8 @@ function unknown(fn: () => unknown): UnknownStrategyError {
 }
 
 describe("ROUTES", () => {
-  it("react, plan-and-execute e reflection, nessa ordem, cada uma com quando usar; react é a padrão", () => {
-    assert.deepEqual(Object.keys(ROUTES), ["react", "plan-and-execute", "reflection"]);
+  it("react, plan-and-execute, reflection e team, nessa ordem, cada uma com quando usar; react é a padrão", () => {
+    assert.deepEqual(Object.keys(ROUTES), ["react", "plan-and-execute", "reflection", "team"]);
     for (const [name, route] of Object.entries(ROUTES)) {
       assert.equal(typeof route.create, "function", name);
       assert.ok(route.when.trim().length > 0, name);
@@ -37,7 +37,7 @@ describe("ROUTES", () => {
   it("só reflection é marcada como já refletida", () => {
     assert.deepEqual(
       Object.entries(ROUTES as RouteCatalog).map(([name, route]) => [name, route.reflects === true]),
-      [["react", false], ["plan-and-execute", false], ["reflection", true]],
+      [["react", false], ["plan-and-execute", false], ["reflection", true], ["team", false]],
     );
   });
 });
@@ -48,6 +48,7 @@ describe("resolveRoute", () => {
     assert.equal(resolveRoute(ROUTES, "react", { reflect: false }, deps).name, "react");
     assert.equal(resolveRoute(ROUTES, "plan-and-execute", { reflect: false }, deps).name, "plan-and-execute");
     assert.equal(resolveRoute(ROUTES, "reflection", { reflect: false }, deps).name, "reflect:react");
+    assert.equal(resolveRoute(ROUTES, "team", { reflect: false }, deps).name, "team");
   });
 
   it("reflect: true envolve react e plan-and-execute, e não envolve de novo a reflection (FR-003a)", () => {
@@ -55,14 +56,15 @@ describe("resolveRoute", () => {
     assert.equal(resolveRoute(ROUTES, "react", { reflect: true }, deps).name, "reflect:react");
     assert.equal(resolveRoute(ROUTES, "plan-and-execute", { reflect: true }, deps).name, "reflect:plan-and-execute");
     assert.equal(resolveRoute(ROUTES, "reflection", { reflect: true }, deps).name, "reflect:react");
+    assert.equal(resolveRoute(ROUTES, "team", { reflect: true }, deps).name, "reflect:team");
   });
 
-  it("nome fora do catálogo: UnknownStrategyError com as três rotas; os nomes são exatos", () => {
+  it("nome fora do catálogo: UnknownStrategyError com as quatro rotas; os nomes são exatos", () => {
     const { deps } = setup();
     for (const name of ["foo", "React", "reflect:react", "toString"]) {
       const error = unknown(() => resolveRoute(ROUTES, name, { reflect: false }, deps));
       assert.equal(error.strategy, name);
-      assert.deepEqual(error.validStrategies, ["react", "plan-and-execute", "reflection"]);
+      assert.deepEqual(error.validStrategies, ["react", "plan-and-execute", "reflection", "team"]);
     }
   });
 

@@ -1,5 +1,7 @@
 # Contract: a tela
 
+> **Mudado na 020**: o evento `handoff` no "ver raciocínio": [delta](../../020-team-mode/contracts/web-ui.md).
+
 O design segue `.github/instructions/design.instructions.md`. Aqui está o que é próprio desta tela.
 
 ## Conversa

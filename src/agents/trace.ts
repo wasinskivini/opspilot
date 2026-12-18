@@ -11,6 +11,35 @@ export type ReplanDecision = z.infer<typeof ReplanDecision>;
 export const ReflectionVerdict = z.enum(["aprovada", "reprovada"]);
 export type ReflectionVerdict = z.infer<typeof ReflectionVerdict>;
 
+/** Destinos de uma passagem do supervisor do modo equipe (feature 020): os três papéis, ou o encerramento. */
+export const HandoffTarget = z.enum(["analista", "planejador", "executor", "fim"]);
+export type HandoffTarget = z.infer<typeof HandoffTarget>;
+
+/** No máximo 8 passagens por pedido (020, MAX_HANDOFFS). */
+const HANDOFF_TURN_MAX = 8;
+
+/**
+ * Uma decisão do supervisor do modo equipe (020, data-model.md "HandoffEvent"). `failure` é o tipo da falha do supervisor,
+ * nunca a mensagem, e só vem com `to: "fim"`; `brief` vazio só com `failure`. O refinamento sobrevive ao `extend` do
+ * `ChatTraceEvent` (src/graph/trace.ts).
+ */
+const HandoffEvent = z
+  .object({
+    type: z.literal("handoff"),
+    turn: z.int().min(1).max(HANDOFF_TURN_MAX),
+    to: HandoffTarget,
+    brief: z.string(),
+    failure: z.string().min(1).optional(),
+  })
+  .superRefine((event, ctx) => {
+    if (event.failure !== undefined && event.to !== "fim") {
+      ctx.addIssue({ code: "custom", path: ["failure"], message: "failure vem só com to fim" });
+    }
+    if (event.brief === "" && event.failure === undefined) {
+      ctx.addIssue({ code: "custom", path: ["brief"], message: "brief vazio só com failure" });
+    }
+  });
+
 export const TraceEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("thought"), text: z.string() }),
   z.object({ type: z.literal("action"), tool: z.string(), args: z.record(z.string(), z.unknown()) }),
@@ -31,6 +60,7 @@ export const TraceEvent = z.discriminatedUnion("type", [
     remainingSteps: z.array(z.string()),
   }),
   z.object({ type: z.literal("answer"), text: z.string() }),
+  HandoffEvent,
 ]);
 export type TraceEvent = z.infer<typeof TraceEvent>;
 
@@ -167,6 +197,10 @@ function eventBody(event: TraceEvent): string {
       if (event.verdict) return event.text ? `${event.verdict}: ${oneLine(event.text)}` : event.verdict;
       const decision = event.decision ? `${event.decision}: ` : "";
       return `${decision}${oneLine(event.text)} (restam ${event.remainingSteps.length} passos)`;
+    }
+    case "handoff": {
+      const head = `${event.turn} → ${event.to}`;
+      return event.failure !== undefined ? `${head} (falha do supervisor: ${event.failure})` : `${head}: ${oneLine(event.brief)}`;
     }
   }
 }

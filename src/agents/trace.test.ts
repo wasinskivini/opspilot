@@ -4,6 +4,7 @@ import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import {
   formatMetrics,
   formatTrace,
+  HandoffTarget,
   lastText,
   partialAnswer,
   toTrace,
@@ -246,5 +247,42 @@ describe("partialAnswer", () => {
 
   it("sem ferramentas diz isso", () => {
     assert.equal(partialAnswer("Falhou.", []), "Falhou. Nenhuma ferramenta foi executada.");
+  });
+});
+
+describe("handoff (020, data-model.md Handoff e HandoffEvent)", () => {
+  const ok = (event: object) => TraceEvent.safeParse(event).success;
+  const base = { type: "handoff", turn: 1, to: "analista", brief: "levante os alertas do checkout-api" };
+
+  it("aceita os quatro destinos e turnos de 1 a 8", () => {
+    for (const to of HandoffTarget.options) assert.ok(ok({ ...base, to }), to);
+    assert.deepEqual(HandoffTarget.options, ["analista", "planejador", "executor", "fim"]);
+    assert.ok(ok({ ...base, turn: 8 }));
+  });
+
+  it("recusa turno fora de 1 a 8, destino desconhecido e brief vazio sem falha", () => {
+    assert.ok(!ok({ ...base, turn: 0 }));
+    assert.ok(!ok({ ...base, turn: 9 }));
+    assert.ok(!ok({ ...base, turn: 1.5 }));
+    assert.ok(!ok({ ...base, to: "redator" }));
+    assert.ok(!ok({ ...base, brief: "" }));
+  });
+
+  it("failure só com to fim, e brief vazio só com failure", () => {
+    assert.ok(ok({ ...base, to: "fim", brief: "", failure: "parse" }));
+    assert.ok(!ok({ ...base, to: "analista", brief: "", failure: "parse" }));
+    assert.ok(!ok({ ...base, to: "fim", brief: "", failure: "" }));
+    assert.ok(ok({ ...base, to: "fim", brief: "relate o que foi feito" }));
+  });
+
+  it("formatTrace: turno, destino e brief em uma linha; com falha, o tipo", () => {
+    assert.equal(
+      formatTrace([{ type: "handoff", turn: 2, to: "planejador", brief: "planeje\na partir dos fatos" }]),
+      "[01] handoff     | 2 → planejador: planeje a partir dos fatos",
+    );
+    assert.equal(
+      formatTrace([{ type: "handoff", turn: 3, to: "fim", brief: "", failure: "parse" }]),
+      "[01] handoff     | 3 → fim (falha do supervisor: parse)",
+    );
   });
 });

@@ -26,7 +26,7 @@ describe("ChatReply", () => {
       reply({
         trace: [
           { type: "thought", node: "react", text: "Vou listar." },
-          { type: "handoff", node: "react", para: "banco" },
+          { type: "votação", node: "react", para: "banco" },
           { type: "action", node: "react", tool: 42 },
           "texto solto",
           { type: "answer", node: "resposta", text: "Há 3 alertas." },
@@ -36,9 +36,9 @@ describe("ChatReply", () => {
     assert.deepEqual(trace.map((e) => e.type), ["thought", "unknown", "unknown", "unknown", "answer"]);
     assert.deepEqual(trace[1], {
       type: "unknown",
-      name: "handoff",
+      name: "votação",
       node: "react",
-      raw: { type: "handoff", node: "react", para: "banco" },
+      raw: { type: "votação", node: "react", para: "banco" },
     });
     assert.deepEqual(trace[2], { type: "unknown", name: "action", node: "react", raw: { type: "action", node: "react", tool: 42 } });
     assert.deepEqual(trace[3], { type: "unknown", name: "evento sem tipo", node: null, raw: "texto solto" });

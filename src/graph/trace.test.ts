@@ -54,6 +54,14 @@ describe("RouteDecision e RouteEvent", () => {
 });
 
 describe("ChatTraceEvent", () => {
+  it("handoff (020): com node, e com as mesmas regras de failure e brief", () => {
+    const handoff = { type: "handoff", node: "team", turn: 1, to: "fim", brief: "", failure: "parse" };
+    assert.ok(ChatTraceEvent.safeParse(handoff).success);
+    assert.ok(!ChatTraceEvent.safeParse({ ...handoff, to: "executor" }).success);
+    assert.ok(!ChatTraceEvent.safeParse({ ...handoff, failure: undefined }).success);
+    assert.ok(!ChatTraceEvent.safeParse({ ...handoff, node: undefined }).success);
+  });
+
   it("todo evento precisa de node não vazio, inclusive summarize e route", () => {
     for (const event of [SUMMARIZE, { type: "route", ...BY_ROUTER }, ...EVENTS]) {
       assert.ok(ChatTraceEvent.safeParse({ ...event, node: "x" }).success, event.type);

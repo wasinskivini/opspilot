@@ -1,5 +1,7 @@
 # Contract: `npm run route-bench`
 
+> **Mudado na 020**: 13 mensagens (3 com `team`) e meta 11: [delta](../../020-team-mode/contracts/route-bench.md).
+
 Mede o roteador com o modelo real (SC-005). **Gasta cota**: 10 chamadas ao OpenRouter. Não abre nem grava `OPSPILOT_DB` e não
 executa estratégias nem ferramentas.
 

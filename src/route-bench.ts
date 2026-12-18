@@ -1,7 +1,7 @@
 // Route-bench (Controller/CLI): mede o roteador do /chat com o modelo real (feature 013, SC-005).
 //   npm run route-bench
-// 10 chamadas ao modelo configurado, com custo. Não abre OPSPILOT_DB e não executa estratégias nem ferramentas.
-// Contrato: specs/013-unified-graph/contracts/route-bench.md.
+// 13 chamadas ao modelo configurado, com custo. Não abre OPSPILOT_DB e não executa estratégias nem ferramentas.
+// Contrato: specs/013-unified-graph/contracts/route-bench.md, com o delta de specs/020-team-mode/contracts/route-bench.md.
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { createModel } from "./agents/model.ts";
@@ -36,10 +36,17 @@ export const MESSAGES: readonly Reference[] = [
     expected: "reflection",
   },
   { message: "vou reportar à diretoria quantos alertas críticos tivemos hoje; confirme o número exato", expected: "reflection" },
+  // 020: a ação depende do que for descoberto (specs/020-team-mode/contracts/route-bench.md).
+  { message: "o checkout está instável: veja o que está acontecendo e abra o que for preciso", expected: "team" },
+  {
+    message: "descubra por que o auth está alertando e, se for nosso, abra um incidente; se for do GitHub, só me avise",
+    expected: "team",
+  },
+  { message: "veja se os incidentes abertos ainda têm alerta disparando e resolva os que não têm mais", expected: "team" },
 ];
 
-/** Meta de SC-005: rotas corretas em 10. */
-export const GOAL = 8;
+/** Meta: rotas corretas em 13 (013 SC-005 e 020 SC-005, pelo menos 80%). */
+export const GOAL = 11;
 /** Entre as chamadas do comando: modelos gratuitos do OpenRouter aceitam cerca de 20 por minuto. */
 const PAUSE_MS = 3500;
 

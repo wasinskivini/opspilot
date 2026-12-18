@@ -5,7 +5,7 @@ import type { BaseMessage } from "@langchain/core/messages";
 import { ScriptedModel, structured } from "./agents/testing/scripted-model.ts";
 import { buildContext, DEFAULT_CONTEXT_BUDGET } from "./context/context-builder.ts";
 import { ROUTES } from "./graph/routes.ts";
-import { formatReport, measure, MESSAGES, score } from "./route-bench.ts";
+import { formatReport, GOAL, measure, MESSAGES, score } from "./route-bench.ts";
 
 /** A mensagem atual, tirada do texto montado que o roteador recebe. */
 const messageOf = (messages: BaseMessage[]) => {
@@ -31,35 +31,42 @@ const model = (pick: (expected: string, i: number) => string | Error) => {
 const silent = { log: () => {} };
 
 describe("route-bench: mensagens de referência", () => {
-  it("10 mensagens: 4 react, 3 plan-and-execute e 3 reflection, todas diferentes", () => {
-    assert.equal(MESSAGES.length, 10);
+  it("13 mensagens: 4 react, 3 plan-and-execute, 3 reflection e 3 team (020), todas diferentes", () => {
+    assert.equal(MESSAGES.length, 13);
     const count = (route: string) => MESSAGES.filter((m) => m.expected === route).length;
-    assert.deepEqual([count("react"), count("plan-and-execute"), count("reflection")], [4, 3, 3]);
+    assert.deepEqual([count("react"), count("plan-and-execute"), count("reflection"), count("team")], [4, 3, 3, 3]);
     assert.ok(MESSAGES.every((m) => Object.hasOwn(ROUTES, m.expected)));
-    assert.equal(new Set(MESSAGES.map((m) => m.message)).size, 10);
+    assert.equal(new Set(MESSAGES.map((m) => m.message)).size, 13);
+  });
+
+  it("as 10 da 013 continuam, na mesma ordem, e as de team vêm no fim", () => {
+    assert.deepEqual(MESSAGES.slice(10).map((m) => m.expected), ["team", "team", "team"]);
+    assert.equal(MESSAGES[0]!.message, "quais alertas estão disparando?");
+    assert.equal(MESSAGES[9]!.expected, "reflection");
+    assert.equal(GOAL, 11);
   });
 });
 
 describe("route-bench: medição", () => {
-  it("todas certas: 10/10, uma chamada por mensagem, com o texto montado pelo buildContext", async () => {
+  it("todas certas: 13/13, uma chamada por mensagem, com o texto montado pelo buildContext", async () => {
     const perfect = model((expected) => expected);
     const results = await measure(perfect, silent);
-    assert.equal(perfect.callCount, 10);
+    assert.equal(perfect.callCount, 13);
     assert.deepEqual(perfect.received.map((m) => messageOf(m)?.message), MESSAGES.map((m) => m.message));
-    assert.deepEqual(score(results), { hits: 10, total: 10, goal: 8, failures: 0, ok: true });
+    assert.deepEqual(score(results), { hits: 13, total: 13, goal: 11, failures: 0, ok: true });
     assert.deepEqual(results.map((r) => r.decision.route), MESSAGES.map((m) => m.expected));
   });
 
   it("abaixo da meta: sempre react acerta só as 4 do react", async () => {
     const results = await measure(model(() => "react"), silent);
-    assert.deepEqual(score(results), { hits: 4, total: 10, goal: 8, failures: 0, ok: false });
+    assert.deepEqual(score(results), { hits: 4, total: 13, goal: 11, failures: 0, ok: false });
   });
 
   it("falha do roteador: conta à parte e não vale como acerto, mesmo caindo no react esperado", async () => {
     const lines: string[] = [];
     // falha nas duas primeiras (react esperado): a rota padrão é react, mas não é acerto
     const results = await measure(model((expected, i) => (i < 2 ? new Error("fora do ar") : expected)), { log: (l) => lines.push(l) });
-    assert.deepEqual(score(results), { hits: 8, total: 10, goal: 8, failures: 2, ok: true });
+    assert.deepEqual(score(results), { hits: 11, total: 13, goal: 11, failures: 2, ok: true });
     assert.deepEqual(results.slice(0, 2).map((r) => [r.decision.route, r.decision.source, r.hit]), [
       ["react", "fallback", false],
       ["react", "fallback", false],
@@ -71,7 +78,7 @@ describe("route-bench: medição", () => {
     const results = await measure(model((expected, i) => (i === 0 ? new Error("x") : expected)), silent);
     const report = formatReport(results);
     assert.ok(report.includes("medida               resultado  meta  falhas  situação"));
-    assert.ok(report.includes("rotas corretas       9/10       8     1       ok"));
+    assert.ok(report.includes("rotas corretas       12/13      11    1       ok"));
     for (const { message } of MESSAGES) assert.ok(report.includes(message), message);
     assert.match(report, /FALHOU \(Error\)/);
     assert.match(report, /parece plan-and-execute/);

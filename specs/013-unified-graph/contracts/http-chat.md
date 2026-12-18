@@ -2,6 +2,9 @@
 
 Altera [012/http-chat.md](../../012-context-budget/contracts/http-chat.md). O que não aparece aqui continua valendo.
 
+> **Mudado na 020**: a rota `team` (modo equipe) e o evento `handoff`:
+> [delta](../../020-team-mode/contracts/http-chat.md).
+
 > **Mudado na 014**: `metrics.modelUsed`, o evento `fallback` (troca para o modelo de reserva, diferente de
 > `source: "fallback"`, a rota padrão) e o 503 `MODEL_UNAVAILABLE`:
 > [delta](../../014-model-fallback/contracts/http-chat.md).

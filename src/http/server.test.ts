@@ -13,6 +13,7 @@ import { createModelSessions, type ModelSessions } from "../agents/model-resilie
 import { createModels } from "../agents/model.ts";
 import { RunResult, type ReasoningStrategy, type RunOptions, type StrategyDeps } from "../agents/strategy.ts";
 import { createSummarizer, type Summarizer } from "../agents/summary.ts";
+import { createTools } from "../agents/tools.ts";
 import { echoSummary } from "../agents/testing/echo-summary.ts";
 import { gate, GatedModel } from "../agents/testing/gated-model.ts";
 import { textMessage, toolCallMessage, type SentBody } from "../agents/testing/fake-openai.ts";
@@ -27,6 +28,8 @@ import type { ConversationStore } from "../store/conversation-store.ts";
 import type { RequestRecord, RequestStore } from "../store/request-store.ts";
 import { SqliteConversationStore } from "../store/sqlite-conversation-store.ts";
 import { SqliteRequestStore } from "../store/sqlite-request-store.ts";
+import { createMemoryStore } from "../store/memory.ts";
+import { HAPPY, handoff, OPEN_CHECKOUT } from "../team/testing/team-script.ts";
 import { ChatResponse, ErrorBody, RequestResponse, StatsResponse } from "./schemas.ts";
 import { createRouter } from "../graph/router.ts";
 import { ROUTES, type RouteCatalog } from "../graph/routes.ts";
@@ -1752,7 +1755,7 @@ describe("POST /chat: strategy é o override (013, US2)", () => {
     }
   });
 
-  it("reflect:react e React dão 422 com as três rotas; vazia ou null, 400; nada é chamado", async () => {
+  it("reflect:react e React dão 422 com as quatro rotas; vazia ou null, 400; nada é chamado", async () => {
     const { h, routerModel } = await overridden([]);
     try {
       for (const strategy of ["reflect:react", "React"]) {
@@ -1760,7 +1763,7 @@ describe("POST /chat: strategy é o override (013, US2)", () => {
         assert.equal(reply.status, 422, strategy);
         const error = errorOf(reply);
         assert.ok(error.code === "UNKNOWN_STRATEGY");
-        assert.deepEqual(error.validStrategies, ["react", "plan-and-execute", "reflection"]);
+        assert.deepEqual(error.validStrategies, ["react", "plan-and-execute", "reflection", "team"]);
       }
       for (const strategy of ["", null]) {
         assert.equal((await post(h, { message: "oi", strategy })).status, 400, JSON.stringify(strategy));
@@ -2962,5 +2965,133 @@ describe("origens permitidas (017, US5)", () => {
 
   it("createApp sem origins é recusado", () => {
     assert.throws(() => createApp({} as never), /origins/);
+  });
+});
+
+describe("POST /chat: modo equipe (020, US1)", () => {
+  const MESSAGE = "o checkout está instável: veja o que está acontecendo e abra o que for preciso";
+
+  it("strategy team: o incidente no store, as passagens com node team, o registro e o log só com metadados", async () => {
+    const store = createMemoryStore();
+    const routerModel = new ScriptedModel([]);
+    const model = new ScriptedModel([...HAPPY]);
+    const h = await start({ routes: ROUTES, router: createRouter({ model: routerModel, routes: ROUTES }), model, tools: createTools(store) });
+    try {
+      const body = await chat(h, { message: MESSAGE, strategy: "team" });
+      assert.equal(body.strategy, "team");
+      assert.equal(body.stoppedBy, "answer");
+      assert.equal(body.answer, "Abri o **INC-001** para o checkout-api.");
+      assert.deepEqual((await store.listIncidents("all")).map((i) => [i.id, i.service]), [["INC-001", OPEN_CHECKOUT.service]]);
+      assert.equal(routerModel.callCount, 0);
+      assert.equal(body.metrics.llmCalls, HAPPY.length);
+      assert.deepEqual(body.trace[0], { node: "roteador", type: "route", route: "team", reason: CLIENT_REASON, source: "client" });
+      const handoffs = body.trace.filter((e) => e.type === "handoff");
+      assert.deepEqual(handoffs.map((e) => [e.node, e.turn, e.to]), [
+        ["team", 1, "analista"],
+        ["team", 2, "planejador"],
+        ["team", 3, "executor"],
+        ["team", 4, "fim"],
+      ]);
+      assert.ok(body.trace.slice(1, -1).every((e) => e.node === "team"));
+      assert.deepEqual([body.trace.at(-1)!.node, body.trace.at(-1)!.type], ["resposta", "answer"]);
+      const opened = body.trace.find((e) => e.type === "observation" && e.tool === "open_incident");
+      assert.ok(opened?.type === "observation");
+      assert.equal((opened.result as { incident: { id: string } }).incident.id, "INC-001");
+
+      const saved = await recorded(h, body.requestId);
+      assert.deepEqual(flow(saved.trace), flow(body.trace));
+      assert.equal(saved.strategy, "team");
+
+      const logged = entries(h).filter((e) => e.event === "trace" && e.type === "handoff");
+      assert.deepEqual(logged.map((e) => [e.turn, e.to, e.failure ?? null, typeof e.chars]), [
+        [1, "analista", null, "number"],
+        [2, "planejador", null, "number"],
+        [3, "executor", null, "number"],
+        [4, "fim", null, "number"],
+      ]);
+      assert.doesNotMatch(h.stderr.join("\n"), /levante os alertas firing|relate o incidente aberto/);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it("sem modelo no meio da equipe: o 503 de sempre, com a ferramenta que o analista executou, e nada gravado", async () => {
+    const names = (body: SentBody) => ((body.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
+    const { h } = await resilient((_model, body) => {
+      const [only, ...rest] = names(body);
+      if (only === "handoff" && rest.length === 0) return { message: toolCallMessage("handoff", { next: "analista", brief: "veja os alertas" }) };
+      return afterTool(body) ? 503 : undefined;
+    });
+    try {
+      const reply = await post(h, { message: MESSAGE, strategy: "team" });
+      assert.equal(reply.status, 503, JSON.stringify(reply.body));
+      const error = errorOf(reply);
+      assert.ok(error.code === "MODEL_UNAVAILABLE");
+      assert.deepEqual(error.toolsExecuted, ["list_alerts"]);
+      assert.deepEqual(stored(h), []);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+describe("POST /chat: o roteador manda para a equipe (020, US3)", () => {
+  it("sem strategy, o roteador escolhe team: route do roteador, eventos da equipe e uma chamada a mais", async () => {
+    const h = await routed([
+      choose("team", "pede para investigar e agir"),
+      handoff("analista", "veja os alertas"),
+      callTool("list_alerts", {}),
+      say("ALT-001 firing."),
+      handoff("fim", "relate os alertas"),
+      say("Há o ALT-001 disparando."),
+    ]);
+    try {
+      const body = await chat(h, { message: "veja o que há com o checkout e abra o que for preciso" });
+      assert.equal(body.strategy, "team");
+      assert.deepEqual(body.trace[0], { node: "roteador", type: "route", route: "team", reason: "pede para investigar e agir", source: "router" });
+      assert.deepEqual(flow(body.trace).slice(1), [
+        "team:handoff", "team:action", "team:observation", "team:thought", "team:handoff", "resposta:answer",
+      ]);
+      assert.equal(body.metrics.llmCalls, 6); // 1 do roteador + 5 da equipe
+      assert.equal(h.model.callCount, 6);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+describe("POST /chat: a equipe nunca roda sem fim (020, US4)", () => {
+  async function team(model: ScriptedModel) {
+    const h = await start({ routes: ROUTES, router: createRouter({ model: new ScriptedModel([]), routes: ROUTES }), model, tools: createTools(createMemoryStore()) });
+    return h;
+  }
+
+  it("teto: 200 parcial com iteration-limit e 8 passagens", async () => {
+    const h = await team(new ScriptedModel([handoff("executor", "tente")], { repeatLast: true }));
+    try {
+      const body = await chat(h, { message: "abra o do checkout", strategy: "team" });
+      assert.equal(body.stoppedBy, "iteration-limit");
+      assert.match(body.answer, /^Resposta parcial: limite de 8 passagens atingido\./);
+      assert.equal(body.trace.filter((e) => e.type === "handoff").length, 8);
+      assert.equal(body.metrics.llmCalls, 8);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it("falha do supervisor: 200 parcial com error, e o log traz o tipo, sem texto do modelo", async () => {
+    const h = await team(new ScriptedModel([new Error("resposta estranha do modelo: dados do plantão")]));
+    try {
+      const body = await chat(h, { message: "abra o do checkout", strategy: "team" });
+      assert.equal(body.stoppedBy, "error");
+      assert.match(body.answer, /^Resposta parcial: a equipe falhou \(Error\)\./);
+      const failed = body.trace.find((e) => e.type === "handoff");
+      assert.deepEqual(failed, { node: "team", type: "handoff", turn: 1, to: "fim", brief: "", failure: "Error" });
+      const logged = entries(h).find((e) => e.event === "trace" && e.type === "handoff")!;
+      assert.deepEqual([logged.turn, logged.to, logged.failure, logged.chars], [1, "fim", "Error", 0]);
+      assert.doesNotMatch(h.stderr.join("\n"), /dados do plantão/);
+    } finally {
+      await h.close();
+    }
   });
 });

@@ -99,7 +99,30 @@ export const FULL_TRACE: ReadonlyArray<Record<string, unknown>> = [
     decision: "seguir",
     remainingSteps: ["Ler o runbook do mais grave"],
   },
+  { node: "team", type: "handoff", turn: 1, to: "analista", brief: "Levante os alertas e o runbook do checkout-api." },
+  { node: "team", type: "handoff", turn: 2, to: "fim", brief: "Relate os alertas e o runbook." },
   { node: "resposta", type: "answer", text: ANSWER },
+];
+
+const TEAM_INCIDENT = { incident: { id: "INC-004", title: "Checkout instável", service: "checkout-api", severity: "critical", status: "open" } };
+const TEAM_ANSWER = "Abri o **INC-004** para o checkout-api (ALT-001, critical). A abertura para o payments foi recusada: não estava no plano.";
+
+/** Uma resposta da rota `team` (020, contracts/http-chat.md), com uma ação recusada pela conferência do plano. */
+export const TEAM_TRACE: ReadonlyArray<Record<string, unknown>> = [
+  { node: "roteador", type: "route", route: "team", reason: "pede para investigar e depois agir", source: "router" },
+  { node: "team", type: "handoff", turn: 1, to: "analista", brief: "Levante os alertas firing e o runbook do checkout-api." },
+  { node: "team", type: "action", tool: "list_alerts", args: { status: "firing" } },
+  { node: "team", type: "observation", tool: "list_alerts", result: ALERTS },
+  { node: "team", type: "thought", text: "ALT-001 firing no checkout-api (critical); nenhum incidente aberto." },
+  { node: "team", type: "handoff", turn: 2, to: "planejador", brief: "Planeje a partir dos alertas firing." },
+  { node: "team", type: "plan", steps: ["open_incident checkout-api: ALT-001 critical sem incidente"] },
+  { node: "team", type: "handoff", turn: 3, to: "executor", brief: "Execute o plano." },
+  { node: "team", type: "action", tool: "open_incident", args: { title: "Pagamentos", service: "payments", severity: "high" } },
+  { node: "team", type: "observation", tool: "open_incident", error: "OUT_OF_PLAN: a ação open_incident payments não está no plano" },
+  { node: "team", type: "action", tool: "open_incident", args: { title: "Checkout instável", service: "checkout-api", severity: "critical" } },
+  { node: "team", type: "observation", tool: "open_incident", result: TEAM_INCIDENT },
+  { node: "team", type: "handoff", turn: 4, to: "fim", brief: "Relate o incidente aberto e a recusa." },
+  { node: "resposta", type: "answer", text: TEAM_ANSWER },
 ];
 
 const OPEN = { action: "open_incident", args: { title: "Checkout lento", service: "checkout-api", severity: "critical" } };
@@ -141,6 +164,8 @@ export const SCENARIOS: ReadonlyArray<[trigger: string, effect: string]> = [
   ["qualquer outra mensagem", "resposta completa, com um evento de cada tipo"],
   ["evento novo", "resposta com um tipo de evento que a tela não conhece"],
   ["resposta parcial", "resposta interrompida pelo limite de iterações"],
+  ["equipe no teto", "resposta da rota team interrompida no teto de 8 passagens"],
+  ["equipe", "resposta da rota team, com as passagens e uma ação recusada fora do plano"],
   ["formatação", "resposta com título, tabela, listas, código, citação e link"],
   ["conteúdo hostil", "resposta com HTML, imagem e links perigosos, que devem aparecer como texto"],
   [`erro CÓDIGO`, `um destes erros: ${ERROR_SCENARIOS.map((s) => s.code).join(", ")}`],
@@ -223,11 +248,25 @@ export function createFakeApi({ wait = async () => {} }: FakeApiOptions = {}) {
     if (message.includes("conexão perdida")) throw new TypeError("Failed to fetch");
     if (message.includes("formato inesperado")) return new Response("<!doctype html><title>Outra página</title>", { status: 200 });
     if (message.includes("evento novo")) {
-      const invented = { node: "banco", type: "handoff", para: "especialista em banco", tentativas: 1 };
+      const invented = { node: "banco", type: "votação", para: "especialista em banco", tentativas: 1 };
       return reply(conversationId, { trace: [...FULL_TRACE.slice(0, -1), invented, FULL_TRACE.at(-1)] });
     }
     if (message.includes("formatação")) return reply(conversationId, { answer: FORMATTED_ANSWER, trace: [] });
     if (message.includes("conteúdo hostil")) return reply(conversationId, { answer: HOSTILE_ANSWER, trace: [] });
+    if (message.includes("equipe no teto")) {
+      const answer = "Resposta parcial: limite de 8 passagens atingido. Fatos levantados: ALT-001 firing no checkout-api (critical).";
+      const analysts = Array.from({ length: 8 }, (_, i) => [
+        { node: "team", type: "handoff", turn: i + 1, to: "analista", brief: `Confira de novo os alertas (${i + 1}).` },
+        { node: "team", type: "thought", text: "ALT-001 firing no checkout-api (critical)." },
+      ]).flat();
+      return reply(conversationId, {
+        strategy: "team",
+        answer,
+        stoppedBy: "iteration-limit",
+        trace: [TEAM_TRACE[0], ...analysts, { node: "resposta", type: "answer", text: answer }],
+      });
+    }
+    if (message.includes("equipe")) return reply(conversationId, { strategy: "team", answer: TEAM_ANSWER, trace: TEAM_TRACE });
     if (message.includes("resposta parcial")) {
       const answer = "Resposta parcial: limite de 10 iterações atingido. Ferramentas executadas: list_alerts.";
       return reply(conversationId, {

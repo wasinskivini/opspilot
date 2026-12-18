@@ -37,6 +37,16 @@ describe("a API falsa segue o contrato do servidor", () => {
     assert.notEqual(ChatResponse.parse((await ask("resposta parcial")).body).stoppedBy, "answer");
   });
 
+  it("as respostas da equipe (020): passagens válidas no servidor, com a recusa fora do plano e o teto", async () => {
+    const team = ChatResponse.parse((await ask("equipe")).body);
+    assert.equal(team.strategy, "team");
+    assert.ok(team.trace.some((e) => e.type === "observation" && e.error?.startsWith("OUT_OF_PLAN")));
+    assert.deepEqual(team.trace.filter((e) => e.type === "handoff").map((e) => e.to), ["analista", "planejador", "executor", "fim"]);
+    const capped = ChatResponse.parse((await ask("equipe no teto")).body);
+    assert.equal(capped.stoppedBy, "iteration-limit");
+    assert.equal(capped.trace.filter((e) => e.type === "handoff").length, 8);
+  });
+
   it("erros", async () => {
     assert.ok(ERROR_SCENARIOS.length > 0);
     for (const { code, status } of ERROR_SCENARIOS) {

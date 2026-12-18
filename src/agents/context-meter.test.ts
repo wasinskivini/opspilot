@@ -18,6 +18,7 @@ import { fakeOpenAi, textMessage, toolCallMessage, type ProviderReply, type Sent
 import { gate, GatedModel } from "./testing/gated-model.ts";
 import { callTool, reply, ScriptedModel, structured, withUsage } from "./testing/scripted-model.ts";
 import { createTools } from "./tools.ts";
+import { createTeamStrategy } from "../team/team.ts";
 
 const tools = createTools(createMemoryStore());
 /** Tetos altos: a medição é conferida sem cortes, salvo onde o teste diz o contrário. */
@@ -197,12 +198,31 @@ const fim = textMessage("fim");
 const plan = toolCallMessage("plan", { steps: ["Listar (list_alerts)", "Resumir"] });
 const review = (decision: string, answer = "") => toolCallMessage("replan", { decision, critique: "ok", steps: [], answer });
 const verdict = (approved: boolean) => toolCallMessage("verdict", { approved, feedback: "x" });
+const handoff = (next: string) => toolCallMessage("handoff", { next, brief: `vai, ${next}` });
 
 const SCENARIOS: Array<[name: string, make: (deps: StrategyDeps) => ReasoningStrategy, script: unknown[]]> = [
   ["ReAct", createReactStrategy, [list, fim]],
   ["plan-and-execute", createPlanAndExecuteStrategy, [plan, list, review("seguir"), fim, review("encerrar", "fim")]],
   ["plan-and-execute sem replanner", (deps) => createPlanAndExecuteStrategy({ ...deps, replanner: false }), [plan, list, fim, fim]],
   ["reflexão com regeneração", (deps) => withReflection(createReactStrategy(deps), { model: deps.model }), [list, fim, verdict(false), fim, verdict(true)]],
+  // 020: supervisor, analista (2 chamadas), planejador, executor (2 chamadas) e fechamento, cada um com o pedido inteiro.
+  [
+    "equipe",
+    createTeamStrategy,
+    [
+      handoff("analista"),
+      list,
+      fim,
+      handoff("planejador"),
+      // Resultado fixo (incidente inexistente): o teste roda o cenário duas vezes no mesmo store.
+      toolCallMessage("plan", { actions: [{ action: "resolve_incident", target: "INC-099", reason: "x" }], rationale: "x" }),
+      handoff("executor"),
+      toolCallMessage("resolve_incident", { id: "INC-099" }),
+      fim,
+      handoff("fim"),
+      fim,
+    ],
+  ],
 ];
 
 /** Guarda cada chamada separada por fonte. */

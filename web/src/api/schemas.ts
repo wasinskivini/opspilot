@@ -22,6 +22,8 @@ const KNOWN = {
     remainingSteps: z.array(text),
   }),
   answer: z.object({ type: z.literal("answer"), ...node, text }),
+  // Modo equipe (020): `to` é texto livre, para um destino novo não esconder a passagem.
+  handoff: z.object({ type: z.literal("handoff"), ...node, turn: z.number(), to: text, brief: text, failure: text.optional() }),
 };
 
 type KnownType = keyof typeof KNOWN;

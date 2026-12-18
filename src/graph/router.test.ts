@@ -22,6 +22,7 @@ Não responda à mensagem nem execute nada.
 | react | consultas e ações simples, com uma ou poucas ferramentas: listar ou contar alertas e incidentes, ver o status de um provedor, abrir ou resolver um incidente, perguntas de acompanhamento |
 | plan-and-execute | pedidos com várias etapas ou vários itens que dependem uns dos outros: abrir incidentes para vários alertas, comparar serviços, seguir um runbook passo a passo |
 | reflection | só quando o plantonista pede para conferir ou confirmar antes de agir ou de reportar: checar se o que foi aberto ou resolvido está certo, números que vão para um relatório |
+| team | investigar antes de agir: descobrir o que está acontecendo com um serviço, decidir o que fazer e abrir ou resolver incidentes com base no que foi encontrado |
 
 Responda com a rota, exatamente um dos nomes da tabela, e o motivo em uma frase curta, em português. Na dúvida, use react.`;
 
@@ -103,7 +104,7 @@ describe("createRouter: rota escolhida (US1)", () => {
     assert.equal(decision.route, "plan-and-execute");
     const sent = JSON.stringify(bodies[0]!.tools);
     assert.match(sent, /"name":"route"/);
-    assert.match(sent, /"enum":\["react","plan-and-execute","reflection"\]/);
+    assert.match(sent, /"enum":\["react","plan-and-execute","reflection","team"\]/);
     const [sources] = splitter.calls;
     assert.equal(Object.values(sources!).join("").length, charsOf(bodies[0]!));
     assert.equal(sources!.message, "abra um para cada");

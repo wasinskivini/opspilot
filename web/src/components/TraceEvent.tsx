@@ -6,7 +6,7 @@ import { DataView, Field } from "./DataView.tsx";
 export function TraceEvent({ event }: { event: TraceItem }) {
   const { label, body } = event.type === "unknown" ? { label: event.name, body: <DataView value={event.raw} label="Dados do evento" /> } : present(event);
   return (
-    <li data-failed={event.type === "observation" && event.error !== undefined}>
+    <li data-failed={failed(event)}>
       <p className="event-head">
         <strong>{label}</strong>
         {event.node !== null && <span className="event-node">etapa: {event.node}</span>}
@@ -17,6 +17,12 @@ export function TraceEvent({ event }: { event: TraceItem }) {
 }
 
 const CHOSEN_BY: Readonly<Record<string, string>> = { router: "roteador", client: "cliente" };
+/** Os papéis do modo equipe aparecem pelo nome; `fim`, como encerramento (020). */
+const HANDOFF_TO: Readonly<Record<string, string>> = { fim: "encerramento" };
+
+/** Um resultado com erro, ou a passagem em que o supervisor falhou. */
+const failed = (event: TraceItem): boolean =>
+  (event.type === "observation" && event.error !== undefined) || (event.type === "handoff" && event.failure !== undefined);
 const prose = (text: string) => <p className="prose">{text}</p>;
 const steps = (items: string[]) => (
   <ol className="steps">
@@ -113,5 +119,22 @@ function present(event: KnownEvent): { label: string; body: ReactNode } {
       };
     case "answer":
       return { label: "Resposta", body: prose(event.text) };
+    case "handoff":
+      return {
+        label: "Passagem",
+        body: (
+          <dl className="data">
+            <Field name="Passagem">{event.turn}</Field>
+            <Field name="Para">{HANDOFF_TO[event.to] ?? event.to}</Field>
+            {event.failure === undefined ? (
+              <Field name="Instrução">{event.brief}</Field>
+            ) : (
+              <Field name="Falha">
+                <span className="problem">o supervisor falhou ({event.failure})</span>
+              </Field>
+            )}
+          </dl>
+        ),
+      };
   }
 }

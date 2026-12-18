@@ -5,6 +5,7 @@ import { createReactStrategy } from "../agents/react.ts";
 import { withReflection } from "../agents/reflection.ts";
 import type { ReasoningStrategy, StrategyDeps } from "../agents/strategy.ts";
 import { UnknownStrategyError } from "../domain/errors.ts";
+import { createTeamStrategy } from "../team/team.ts";
 
 export interface Route {
   create: (deps: StrategyDeps) => ReasoningStrategy;
@@ -37,6 +38,13 @@ export const ROUTES = {
       "só quando o plantonista pede para conferir ou confirmar antes de agir ou de reportar: checar se o que foi aberto " +
       "ou resolvido está certo, números que vão para um relatório",
     reflects: true,
+  },
+  // 020: supervisor, analista, planejador e executor sobre um quadro (src/team/, research R8).
+  team: {
+    create: createTeamStrategy,
+    when:
+      "investigar antes de agir: descobrir o que está acontecendo com um serviço, decidir o que fazer e abrir ou resolver " +
+      "incidentes com base no que foi encontrado",
   },
 } satisfies RouteCatalog;
 

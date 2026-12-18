@@ -22,6 +22,8 @@ interface TraceLine {
   verdict?: unknown;
   decision?: unknown;
   remainingSteps?: number;
+  /** Número da passagem do modo equipe (020); `seq` é a posição do evento. */
+  turn?: unknown;
   /** Tamanho do texto, ou do valor em JSON, que ficou de fora. */
   chars?: number;
 }
@@ -97,6 +99,9 @@ export function traceMetadata(event: { node: string; type: string } & Record<str
     case "thought":
     case "answer":
       return { ...line, chars: textSize(event.text) };
+    case "handoff":
+      // O brief é texto do modelo: só o tamanho (020, contracts/http-chat.md "Garantias").
+      return { ...line, turn: event.turn, to: event.to, failure: event.failure, chars: textSize(event.brief) };
     default:
       return line; // um tipo novo só leva campos depois de alguém escolher quais
   }
